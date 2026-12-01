@@ -111,6 +111,33 @@ class MyraAccessibilityService : AccessibilityService() {
         return clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
     }
 
+    /**
+     * After a wa.me deep link opens a chat, tap its Voice call button once the
+     * chat has loaded. Retries a few times because the chat may still be opening.
+     * This is the reliable way to start a WhatsApp call on current WhatsApp
+     * versions, which no longer honour the old contacts data-row call intent.
+     */
+    fun clickVoiceCallAfterDelay() {
+        var attempts = 0
+        val runnable = object : Runnable {
+            override fun run() {
+                if (clickVoiceCallButton() || attempts++ >= 8) return
+                mainHandler.postDelayed(this, 500L)
+            }
+        }
+        mainHandler.postDelayed(runnable, 1500L)
+    }
+
+    /** Find and click the Voice call button in the current WhatsApp chat. */
+    fun clickVoiceCallButton(): Boolean {
+        val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return false
+        val node = findByDesc(root, "Voice call")
+            ?: findByDesc(root, "Call")
+            ?: return false
+        val clickable = generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node
+        return clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
     private fun findByDesc(node: AccessibilityNodeInfo?, desc: String): AccessibilityNodeInfo? {
         if (node == null) return null
         node.contentDescription?.toString()?.let { if (it.equals(desc, ignoreCase = true)) return node }

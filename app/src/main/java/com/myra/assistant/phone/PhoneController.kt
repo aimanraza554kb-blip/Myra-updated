@@ -142,14 +142,30 @@ class PhoneController(
     }
 
     /**
-     * Place a WhatsApp voice call to a saved contact. WhatsApp registers a
-     * per-contact data row (MIME `vnd.android.cursor.item/vnd.com.whatsapp.voip.call`)
-     * that we fire directly, which is the only reliable way to start a WhatsApp
-     * call without the user tapping through the UI. Returns false if the contact
-     * has no WhatsApp entry (or contacts permission is missing).
+     * Place a WhatsApp voice call to a saved contact.
+     *
+     * Preferred path (current WhatsApp versions): open the contact's chat via
+     * the wa.me deep link and tap the chat's Voice call button through the
+     * accessibility service. WhatsApp updates stopped honouring the old
+     * per-contact VoIP data-row intent, so that row can no longer be trusted
+     * to start a call.
+     *
+     * Fallback (older WhatsApp, or accessibility off): fire the per-contact
+     * data row (MIME `vnd.android.cursor.item/vnd.com.whatsapp.voip.call`)
+     * directly, but only when WhatsApp actually resolves the intent.
+     *
+     * Returns false if the contact has no WhatsApp entry (or contacts
+     * permission is missing).
      */
     fun whatsappCall(name: String): Boolean {
         if (!PermissionHelper.hasPermission(context, android.Manifest.permission.READ_CONTACTS)) return false
+        val svc = MyraAccessibilityService.instance
+        val number = lookupNumber(name)?.filter { it.isDigit() || it == '+' }
+        if (svc != null && number != null) {
+            launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + number.removePrefix("+"))).setPackage("com.whatsapp"))
+            svc.clickVoiceCallAfterDelay()
+            return true
+        }
         val mime = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
         // Resolve to the real saved contact name first (fuzzy) so we still match
         // the WhatsApp data row when the spoken name is partial or misspelled.
@@ -166,12 +182,20 @@ class PhoneController(
             cursor?.use {
                 if (it.moveToFirst()) {
                     val dataId = it.getLong(0)
-                    launch(
-                        Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, dataId), mime)
-                            .setPackage("com.whatsapp")
-                    )
-                    return true
+                    val intent = Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, dataId), mime)
+                        .setPackage("com.whatsapp")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // Only claim success when WhatsApp can still handle this
+                    // intent; on updated WhatsApp it often resolves to nothing.
+                    if (context.packageManager.resolveActivity(intent, 0) != null) {
+                        try {
+                            context.startActivity(intent)
+                            return true
+                        } catch (e: Exception) {
+                            Logger.w(TAG, "WhatsApp call intent failed: ${e.message}")
+                        }
+                    }
                 }
             }
         }
