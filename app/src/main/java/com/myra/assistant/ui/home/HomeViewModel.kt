@@ -72,13 +72,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             conversation.add(ChatMessage.Role.USER, trimmed)
             val history = conversation.recentForContext(11).dropLast(1)
-            val reply = withContext(Dispatchers.IO) {
+            when (val result = withContext(Dispatchers.IO) {
                 GeminiRestClient.ask(settings.apiKey(), trimmed, null, history)
+            }) {
+                is com.myra.assistant.gemini.RestResult.Ok ->
+                    conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                is com.myra.assistant.gemini.RestResult.Fail ->
+                    conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
             }
-            conversation.add(
-                ChatMessage.Role.ASSISTANT,
-                reply ?: "⚠️ Jawab nahi mil saka. Internet check karo — aur Settings mein API key bhi."
-            )
         }
     }
 
@@ -99,13 +100,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val (path, base64) = prepared
             conversation.add(ChatMessage.Role.USER, q, imagePath = path)
             val history = conversation.recentForContext(11).dropLast(1)
-            val reply = withContext(Dispatchers.IO) {
+            when (val result = withContext(Dispatchers.IO) {
                 GeminiRestClient.ask(settings.apiKey(), q, base64, history)
+            }) {
+                is com.myra.assistant.gemini.RestResult.Ok ->
+                    conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                is com.myra.assistant.gemini.RestResult.Fail ->
+                    conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
             }
-            conversation.add(
-                ChatMessage.Role.ASSISTANT,
-                reply ?: "⚠️ Photo ka jawab nahi mil saka. Internet ya API key check karo."
-            )
         }
     }
 

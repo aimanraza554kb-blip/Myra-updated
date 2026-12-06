@@ -53,7 +53,10 @@ fun HomeScreen(
         ParticleBackground()
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier.fillMaxSize()
+                .androidx.compose.foundation.layout.statusBarsPadding()
+                .androidx.compose.foundation.layout.navigationBarsPadding()
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {

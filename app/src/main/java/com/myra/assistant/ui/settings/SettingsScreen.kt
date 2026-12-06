@@ -46,7 +46,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     var debug by remember { mutableStateOf(viewModel.debugLogs()) }
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = Modifier.fillMaxSize()
+            .androidx.compose.foundation.layout.statusBarsPadding()
+            .androidx.compose.foundation.layout.navigationBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
