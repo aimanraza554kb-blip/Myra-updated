@@ -13,7 +13,11 @@ android {
         applicationId = "com.myra.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
+        // CI passes -PbuildNumber=<github run number> so every cloud
+        // build is a strictly newer versionCode — that is what lets the
+        // in-app update check (and Android's installer) treat it as an
+        // update. Local builds stay at 1.
+        versionCode = (findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

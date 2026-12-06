@@ -19,17 +19,25 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myra.assistant.data.model.ConnectionState
+import com.myra.assistant.util.UpdateChecker
 import com.myra.assistant.ui.components.AnimatedOrb
 import com.myra.assistant.ui.components.AudioWaveform
 import com.myra.assistant.ui.components.GlassCard
@@ -50,6 +58,36 @@ fun HomeScreen(
     val playbackMuted by viewModel.playbackMuted.collectAsStateWithLifecycle()
     val active by viewModel.active.collectAsStateWithLifecycle()
     val lastError by viewModel.lastError.collectAsStateWithLifecycle()
+
+    // Cloud update check: if a newer build was published by GitHub
+    // Actions, offer it right here — one tap downloads and installs.
+    val appContext = LocalContext.current.applicationContext
+    var availableBuild by remember { mutableStateOf<Int?>(null) }
+    var updateDismissed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            UpdateChecker.latestBuild()
+        }
+        if (latest != null && latest > UpdateChecker.installedBuild(appContext)) {
+            availableBuild = latest
+        }
+    }
+    if (availableBuild != null && !updateDismissed) {
+        AlertDialog(
+            onDismissRequest = { updateDismissed = true },
+            title = { Text("Naya version aa gaya hai 🎉") },
+            text = { Text("MYRA ka build $availableBuild tayyar hai. Update karne se app band nahi hogi — bas naya version install ho jayega.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    UpdateChecker.downloadUpdate(appContext)
+                    updateDismissed = true
+                }) { Text("Update karo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateDismissed = true }) { Text("Baad mein") }
+            }
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         ParticleBackground()

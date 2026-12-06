@@ -4,4 +4,6 @@
          first (then the app copies them into its private chat storage). -->
     <cache-path name="camera" path="camera/" />
     <files-path name="chat_images" path="chat_images/" />
+    <!-- Downloaded update APK (DownloadManager destination). -->
+    <external-files-path name="update_downloads" path="Download/" />
 </paths>
