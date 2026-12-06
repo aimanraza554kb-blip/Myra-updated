@@ -636,36 +636,36 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                                 .clickable { showFull = true }
                         )
                         Spacer(Modifier.height(6.dp))
-                    }
-                    if (showFull) {
-                        Dialog(
-                            onDismissRequest = { showFull = false },
-                            properties = DialogProperties(usePlatformDefaultWidth = false)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black)
-                                    .clickable { showFull = false },
-                                contentAlignment = Alignment.Center
+                        if (showFull) {
+                            Dialog(
+                                onDismissRequest = { showFull = false },
+                                properties = DialogProperties(usePlatformDefaultWidth = false)
                             ) {
-                                Image(
-                                    bitmap = bitmap,
-                                    contentDescription = "Photo, full screen",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                IconButton(
-                                    onClick = { showFull = false },
+                                Box(
                                     modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(14.dp)
+                                        .fillMaxSize()
+                                        .background(Color.Black)
+                                        .clickable { showFull = false },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = "Close",
-                                        tint = Color.White
+                                    Image(
+                                        bitmap = bitmap,
+                                        contentDescription = "Photo, full screen",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
                                     )
+                                    IconButton(
+                                        onClick = { showFull = false },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(14.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "Close",
+                                            tint = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
