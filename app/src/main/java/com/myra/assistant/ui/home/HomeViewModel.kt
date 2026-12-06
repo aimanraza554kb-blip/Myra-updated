@@ -86,11 +86,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun sendPhotoQuestion(imageUri: Uri, question: String) {
         val context = getApplication<Application>()
-        val q = question.trim().ifBlank { "Is photo ke baare mein batao — isme kya hai?" }
+        val q = question.trim().ifBlank { "Tell me about this photo — what's in it?" }
         viewModelScope.launch {
             val prepared = withContext(Dispatchers.IO) { prepareImage(context, imageUri) }
             if (prepared == null) {
-                conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ Photo khul nahi saki. Dobara try karo.")
+                conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ Couldn't open the photo. Please try again.")
                 return@launch
             }
             val (path, base64) = prepared

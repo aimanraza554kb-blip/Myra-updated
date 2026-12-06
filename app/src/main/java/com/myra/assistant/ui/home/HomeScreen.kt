@@ -1,8 +1,17 @@
 package com.myra.assistant.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +86,15 @@ fun HomeScreen(
     val active by viewModel.active.collectAsStateWithLifecycle()
     val lastError by viewModel.lastError.collectAsStateWithLifecycle()
 
+    // Smoothed amplitude: the raw mic level jumps frame to frame, which
+    // made the orb and waveform jitter. A short tween turns it into a
+    // fluid, premium motion.
+    val smoothAmp by animateFloatAsState(
+        targetValue = amplitude,
+        animationSpec = tween(140),
+        label = "ampSmooth"
+    )
+
     // Cloud update check: if a newer build was published by GitHub
     // Actions, offer it right here — one tap downloads and installs.
     val appContext = LocalContext.current.applicationContext
@@ -105,16 +124,16 @@ fun HomeScreen(
     if (availableBuild != null && !updateDismissed) {
         AlertDialog(
             onDismissRequest = { updateDismissed = true },
-            title = { Text("Naya version aa gaya hai 🎉") },
-            text = { Text("MYRA ka build $availableBuild tayyar hai. Update karne se app band nahi hogi — bas naya version install ho jayega.") },
+            title = { Text("New version available 🎉") },
+            text = { Text("MYRA build $availableBuild is ready. The app won't close — the new version will simply download and install.") },
             confirmButton = {
                 TextButton(onClick = {
                     UpdateChecker.downloadUpdate(appContext)
                     updateDismissed = true
-                }) { Text("Update karo") }
+                }) { Text("Update now") }
             },
             dismissButton = {
-                TextButton(onClick = { updateDismissed = true }) { Text("Baad mein") }
+                TextButton(onClick = { updateDismissed = true }) { Text("Later") }
             }
         )
     }
@@ -160,12 +179,12 @@ fun HomeScreen(
 
             // ── Greeting ────────────────────────────────────────────
             Text(
-                text = "Assalam-o-Alaikum 👋",
+                text = "Hello! I'm MYRA 👋",
                 style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Main MYRA hun — bolo, main sun rahi hun",
+                text = "Your AI companion — just talk, type, or send a photo",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MyraTextSecondary,
                 textAlign = TextAlign.Center
@@ -175,7 +194,7 @@ fun HomeScreen(
 
             // ── Orb ─────────────────────────────────────────────────
             AnimatedOrb(
-                amplitude = amplitude,
+                amplitude = smoothAmp,
                 speaking = state == ConnectionState.SPEAKING,
                 modifier = Modifier.fillMaxWidth(0.66f).aspectRatio(1f)
             )
@@ -188,7 +207,7 @@ fun HomeScreen(
             Spacer(Modifier.height(14.dp))
 
             AudioWaveform(
-                amplitude = amplitude,
+                amplitude = smoothAmp,
                 modifier = Modifier.fillMaxWidth(0.8f).height(46.dp)
             )
 
@@ -227,6 +246,13 @@ fun HomeScreen(
             Spacer(Modifier.weight(1f))
 
             // ── Control dock ────────────────────────────────────────
+            val talkInteraction = remember { MutableInteractionSource() }
+            val talkPressed by talkInteraction.collectIsPressedAsState()
+            val talkScale by animateFloatAsState(
+                targetValue = if (talkPressed) 0.92f else 1f,
+                animationSpec = tween(120),
+                label = "talkScale"
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -243,10 +269,14 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .size(78.dp)
+                        .scale(talkScale)
                         .shadow(18.dp, CircleShape)
                         .clip(CircleShape)
                         .background(AuroraBrushVertical)
-                        .clickable { viewModel.toggleSession() },
+                        .clickable(
+                            interactionSource = talkInteraction,
+                            indication = null
+                        ) { viewModel.toggleSession() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -268,14 +298,25 @@ fun HomeScreen(
             Spacer(Modifier.height(16.dp))
 
             // ── Chat CTA ────────────────────────────────────────────
+            val ctaInteraction = remember { MutableInteractionSource() }
+            val ctaPressed by ctaInteraction.collectIsPressedAsState()
+            val ctaScale by animateFloatAsState(
+                targetValue = if (ctaPressed) 0.97f else 1f,
+                animationSpec = tween(120),
+                label = "ctaScale"
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(60.dp)
+                    .scale(ctaScale)
                     .shadow(12.dp, RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp))
                     .background(AuroraBrush)
-                    .clickable { onOpenChat() },
+                    .clickable(
+                        interactionSource = ctaInteraction,
+                        indication = null
+                    ) { onOpenChat() },
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +329,7 @@ fun HomeScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "Likho ya photo bhejo",
+                            text = "Type a message or send a photo",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -301,13 +342,18 @@ fun HomeScreen(
 
 @Composable
 private fun StatusPill(state: ConnectionState) {
-    val dotColor = when (state) {
+    val targetDot = when (state) {
         ConnectionState.CONNECTED, ConnectionState.LISTENING -> MyraMint
         ConnectionState.SPEAKING -> com.myra.assistant.ui.theme.MyraMagenta
         ConnectionState.CONNECTING, ConnectionState.RECONNECTING ->
             com.myra.assistant.ui.theme.MyraCyan
         else -> MyraTextFaint
     }
+    val dotColor by animateColorAsState(
+        targetValue = targetDot,
+        animationSpec = tween(300),
+        label = "dotColor"
+    )
     Surface(
         color = Color.White.copy(alpha = 0.06f),
         shape = RoundedCornerShape(50),
@@ -321,11 +367,19 @@ private fun StatusPill(state: ConnectionState) {
                 modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor)
             )
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = statusText(state),
-                style = MaterialTheme.typography.bodySmall,
-                color = MyraTextPrimary
-            )
+            AnimatedContent(
+                targetState = statusText(state),
+                transitionSpec = {
+                    fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                },
+                label = "statusText"
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MyraTextPrimary
+                )
+            }
         }
     }
 }

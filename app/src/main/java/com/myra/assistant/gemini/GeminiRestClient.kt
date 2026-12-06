@@ -67,7 +67,7 @@ object GeminiRestClient {
             if (!fail.modelUnavailable) return fail
             lastFail = fail
         }
-        return lastFail ?: RestResult.Fail("Koi chat model available nahi mila.")
+        return lastFail ?: RestResult.Fail("No chat model is available right now.")
     }
 
     private fun askModel(
@@ -159,7 +159,7 @@ object GeminiRestClient {
                         null
                     }
                     return RestResult.Fail(
-                        "Google error ${resp.code}: ${googleMsg ?: "koi tafseel nahi mili"}",
+                        "Google error ${resp.code}: ${googleMsg ?: "no details provided"}",
                         modelUnavailable = resp.code == 404
                     )
                 }
@@ -168,7 +168,7 @@ object GeminiRestClient {
                     ?.optJSONObject(0)
                     ?.optJSONObject("content")
                     ?.optJSONArray("parts")
-                    ?: return RestResult.Fail("Google se khaali jawab aaya — dobara try karo.")
+                    ?: return RestResult.Fail("Google returned an empty reply — please try again.")
                 val sb = StringBuilder()
                 for (i in 0 until partsOut.length()) {
                     val p = partsOut.optJSONObject(i) ?: continue
@@ -176,11 +176,11 @@ object GeminiRestClient {
                     p.optString("text").let { sb.append(it) }
                 }
                 val text = sb.toString().trim()
-                if (text.isBlank()) RestResult.Fail("Google se khaali jawab aaya — dobara try karo.")
+                if (text.isBlank()) RestResult.Fail("Google returned an empty reply — please try again.")
                 else RestResult.Ok(text)
             }
         } catch (e: Exception) {
-            RestResult.Fail("Network masla: ${e.message ?: "internet nahi chal raha"}")
+            RestResult.Fail("Network problem: ${e.message ?: "no internet connection"}")
         }
     }
 }

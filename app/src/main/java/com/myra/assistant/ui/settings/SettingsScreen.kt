@@ -102,7 +102,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 Column {
                     Text("Settings", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "MYRA ko apne hisaab se set karo",
+                        "Customize MYRA your way",
                         style = MaterialTheme.typography.bodySmall,
                         color = MyraTextSecondary
                     )
@@ -181,7 +181,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.Button(
                         onClick = {
-                            updateStatus = "Check ho raha hai…"
+                            updateStatus = "Checking…"
                             scope.launch {
                                 val latest = withContext(Dispatchers.IO) {
                                     UpdateChecker.latestBuild()
@@ -189,18 +189,18 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                                 val installed = UpdateChecker.installedBuild(ctx)
                                 when {
                                     latest == null ->
-                                        updateStatus = "Check nahi ho saka — net check karo"
+                                        updateStatus = "Couldn't check — please check your connection"
                                     latest > installed -> {
-                                        updateStatus = "Naya build $latest mil gaya — download ho raha hai…"
+                                        updateStatus = "New build $latest found — downloading…"
                                         UpdateChecker.downloadUpdate(ctx.applicationContext)
                                     }
                                     else ->
-                                        updateStatus = "Tum latest version par ho (build $installed) ✅"
+                                        updateStatus = "You're on the latest version (build $installed) ✅"
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Naya version check karo") }
+                    ) { Text("Check for updates") }
                     if (updateStatus.isNotBlank()) {
                         Text(
                             updateStatus,

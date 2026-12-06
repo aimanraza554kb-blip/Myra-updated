@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -195,7 +198,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (active) statusLabel(state) else "Offline chat — likh kar ya photo bhej kar poochho",
+                            text = if (active) statusLabel(state) else "Offline chat — type or send a photo",
                             style = MaterialTheme.typography.bodySmall,
                             color = MyraTextSecondary
                         )
@@ -229,24 +232,24 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "MYRA se kuch bhi poochho",
+                        "Ask MYRA anything",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Likho, ya photo bhej kar us ke baare mein sawal karo",
+                        "Type a message, or send a photo and ask about it",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MyraTextSecondary
                     )
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(
-                            onClick = { viewModel.sendChatText("Aaj ka din kaisa guzrega? Ek achha sa mashwara do") },
-                            label = { Text("💡 Mashwara do") }
+                            onClick = { viewModel.sendChatText("How will my day go? Give me some good advice") },
+                            label = { Text("💡 Give advice") }
                         )
                         AssistChip(
-                            onClick = { viewModel.sendChatText("Ek mazay ki kahani sunao") },
-                            label = { Text("📖 Kahani sunao") }
+                            onClick = { viewModel.sendChatText("Tell me a fun story") },
+                            label = { Text("📖 Tell a story") }
                         )
                     }
                 }
@@ -278,7 +281,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         PickedImagePreview(uri = pickedImage)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "Photo tayyar hai — sawal likh kar bhejo",
+                            "Photo ready — type your question and send",
                             style = MaterialTheme.typography.bodySmall,
                             color = MyraTextSecondary,
                             modifier = Modifier.weight(1f)
@@ -331,7 +334,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         placeholder = {
                             Text(
-                                if (pickedImage != null) "Photo ke baare mein sawal…" else "Message likho…",
+                                if (pickedImage != null) "Ask about this photo…" else "Type a message…",
                                 color = MyraTextFaint
                             )
                         },
@@ -404,13 +407,13 @@ private fun PickedImagePreview(uri: Uri?) {
 }
 
 private fun statusLabel(state: ConnectionState): String = when (state) {
-    ConnectionState.IDLE -> "Voice band hai — chat chal raha hai"
-    ConnectionState.CONNECTING -> "Connect ho rahi hai…"
+    ConnectionState.IDLE -> "Voice is off — chat is on"
+    ConnectionState.CONNECTING -> "Connecting…"
     ConnectionState.CONNECTED -> "Online"
-    ConnectionState.LISTENING -> "Sun rahi hai…"
-    ConnectionState.SPEAKING -> "Bol rahi hai…"
-    ConnectionState.RECONNECTING -> "Dobara connect ho rahi hai…"
-    ConnectionState.ERROR -> "Voice mein masla hai — chat chal raha hai"
+    ConnectionState.LISTENING -> "Listening…"
+    ConnectionState.SPEAKING -> "Speaking…"
+    ConnectionState.RECONNECTING -> "Reconnecting…"
+    ConnectionState.ERROR -> "Voice issue — chat is on"
 }
 
 @Composable
@@ -424,7 +427,20 @@ private fun MessageBubble(message: ChatMessage) {
         bottomStart = if (isUser) 22.dp else 6.dp,
         bottomEnd = if (isUser) 6.dp else 22.dp
     )
-    Box(modifier = Modifier.fillMaxWidth()) {
+    // Soft entrance: each bubble fades and rises into place.
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val enter by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(260),
+        label = "bubbleIn"
+    )
+    Box(
+        modifier = Modifier.fillMaxWidth().graphicsLayer {
+            alpha = enter
+            translationY = (1f - enter) * 26f
+        }
+    ) {
         Box(
             modifier = Modifier
                 .align(if (isUser) Alignment.CenterEnd else Alignment.CenterStart)
