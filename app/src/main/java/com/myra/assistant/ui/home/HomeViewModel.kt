@@ -38,6 +38,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val active: StateFlow<Boolean> = session.active
     val lastError: StateFlow<String> = session.lastError
 
+    /** True while a typed-chat reply is being fetched — drives the
+     *  typing indicator bubble in the chat screen. */
+    private val _chatBusy = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val chatBusy: StateFlow<Boolean> = _chatBusy
+
     val messages: StateFlow<List<ChatMessage>> =
         ServiceLocator.conversationRepository.observeMessages()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -67,14 +72,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (trimmed.isBlank()) return
         viewModelScope.launch {
             conversation.add(ChatMessage.Role.USER, trimmed)
-            val history = conversation.recentForContext(11).dropLast(1)
-            when (val result = withContext(Dispatchers.IO) {
-                GeminiRestClient.ask(settings.apiKey(), trimmed, null, history)
-            }) {
-                is com.myra.assistant.gemini.RestResult.Ok ->
-                    conversation.add(ChatMessage.Role.ASSISTANT, result.text)
-                is com.myra.assistant.gemini.RestResult.Fail ->
-                    conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+            _chatBusy.value = true
+            try {
+                val history = conversation.recentForContext(11).dropLast(1)
+                when (val result = withContext(Dispatchers.IO) {
+                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history)
+                }) {
+                    is com.myra.assistant.gemini.RestResult.Ok ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                    is com.myra.assistant.gemini.RestResult.Fail ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+                }
+            } finally {
+                _chatBusy.value = false
             }
         }
     }
@@ -95,14 +105,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             val (path, base64) = prepared
             conversation.add(ChatMessage.Role.USER, q, imagePath = path)
-            val history = conversation.recentForContext(11).dropLast(1)
-            when (val result = withContext(Dispatchers.IO) {
-                GeminiRestClient.ask(settings.apiKey(), q, base64, history)
-            }) {
-                is com.myra.assistant.gemini.RestResult.Ok ->
-                    conversation.add(ChatMessage.Role.ASSISTANT, result.text)
-                is com.myra.assistant.gemini.RestResult.Fail ->
-                    conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+            _chatBusy.value = true
+            try {
+                val history = conversation.recentForContext(11).dropLast(1)
+                when (val result = withContext(Dispatchers.IO) {
+                    GeminiRestClient.ask(settings.apiKey(), q, base64, history)
+                }) {
+                    is com.myra.assistant.gemini.RestResult.Ok ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                    is com.myra.assistant.gemini.RestResult.Fail ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+                }
+            } finally {
+                _chatBusy.value = false
             }
         }
     }

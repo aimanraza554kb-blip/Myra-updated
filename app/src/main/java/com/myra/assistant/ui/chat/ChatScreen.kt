@@ -5,8 +5,16 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Shape
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,7 +36,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,6 +93,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val state by viewModel.connectionState.collectAsStateWithLifecycle()
     val active by viewModel.active.collectAsStateWithLifecycle()
+    val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
     var pickedImage by remember { mutableStateOf<Uri?>(null) }
 
@@ -101,15 +110,16 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
         }
     }
     var initialScrollDone by remember { mutableStateOf(false) }
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(messages.size, chatBusy) {
         if (messages.isEmpty()) return@LaunchedEffect
+        // The typing bubble sits one past the last message.
+        val target = if (chatBusy) messages.size else messages.lastIndex
         if (!initialScrollDone) {
-            // Chat khulte hi sab se aakhri message par — purani chat
-            // parhne ke liye upar scroll karna pare, ulta nahi.
+            // Open the chat at the very latest message.
             initialScrollDone = true
-            listState.scrollToItem(messages.lastIndex)
+            listState.scrollToItem(target)
         } else if (atBottom) {
-            listState.animateScrollToItem(messages.lastIndex)
+            listState.animateScrollToItem(target)
         }
     }
 
@@ -257,10 +267,26 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
-                    items(messages, key = { it.id }) { message -> MessageBubble(message) }
+                    itemsIndexed(messages, key = { _, m -> m.id }) { index, message ->
+                        val prev = messages.getOrNull(index - 1)
+                        val next = messages.getOrNull(index + 1)
+                        val groupEnd = next?.role != message.role
+                        Column {
+                            if (index > 0) {
+                                Spacer(
+                                    Modifier.height(
+                                        if (prev?.role == message.role) 3.dp else 12.dp
+                                    )
+                                )
+                            }
+                            MessageBubble(message = message, showTail = groupEnd)
+                        }
+                    }
+                    if (chatBusy) {
+                        item { TypingBubble() }
+                    }
                 }
             }
 
@@ -417,16 +443,108 @@ private fun statusLabel(state: ConnectionState): String = when (state) {
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun MiniAvatar() {
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(AuroraBrushVertical),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "M",
+            color = Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.sp
+        )
+    }
+}
+
+/**
+ * Speech-bubble outline: a rounded rectangle with a small tail spike at
+ * the bottom corner (only on the last bubble of a group). The tail zone
+ * is reserved inside the shape's height.
+ */
+private fun chatBubbleShape(isUser: Boolean, tail: Boolean): Shape =
+    GenericShape { size, _ ->
+        val w = size.width
+        val h = size.height
+        val tailDepth = if (tail) 6.dp.toPx() else 0f
+        val bodyBottom = h - tailDepth
+        val r = minOf(20.dp.toPx(), bodyBottom / 2f)
+        moveTo(r, 0f)
+        lineTo(w - r, 0f)
+        arcTo(Rect(w - 2 * r, 0f, w, 2 * r), -90f, 90f, false)
+        lineTo(w, bodyBottom - r)
+        arcTo(Rect(w - 2 * r, bodyBottom - 2 * r, w, bodyBottom), 0f, 90f, false)
+        if (tail && isUser) {
+            lineTo(w - 26.dp.toPx(), bodyBottom)
+            lineTo(w - 34.dp.toPx(), h)
+            lineTo(w - 42.dp.toPx(), bodyBottom)
+        }
+        if (tail && !isUser) {
+            lineTo(42.dp.toPx(), bodyBottom)
+        }
+        if (tail && !isUser) {
+            lineTo(34.dp.toPx(), h)
+            lineTo(26.dp.toPx(), bodyBottom)
+        }
+        lineTo(r, bodyBottom)
+        arcTo(Rect(0f, bodyBottom - 2 * r, 2 * r, bodyBottom), 90f, 90f, false)
+        lineTo(0f, r)
+        arcTo(Rect(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
+        close()
+    }
+
+@Composable
+private fun TypingBubble() {
+    val transition = rememberInfiniteTransition(label = "typing")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = LinearEasing)
+        ),
+        label = "typingPhase"
+    )
+    Column {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            MiniAvatar()
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .background(Color.White.copy(alpha = 0.07f), chatBubbleShape(false, true))
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), chatBubbleShape(false, true))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    repeat(3) { i ->
+                        val lift = maxOf(0f, sin(phase - i * 0.9f))
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .graphicsLayer {
+                                    translationY = -lift * 4f
+                                    alpha = 0.35f + lift * 0.65f
+                                }
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     val isUser = message.role == ChatMessage.Role.USER
     val time = remember(message.timestamp) {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp))
     }
-    val shape = RoundedCornerShape(
-        topStart = 22.dp, topEnd = 22.dp,
-        bottomStart = if (isUser) 22.dp else 6.dp,
-        bottomEnd = if (isUser) 6.dp else 22.dp
-    )
+    val shape = chatBubbleShape(isUser, showTail)
     // Soft entrance: each bubble fades and rises into place.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -435,16 +553,21 @@ private fun MessageBubble(message: ChatMessage) {
         animationSpec = tween(260),
         label = "bubbleIn"
     )
-    Box(
+    Row(
         modifier = Modifier.fillMaxWidth().graphicsLayer {
             alpha = enter
             translationY = (1f - enter) * 26f
-        }
+        },
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom
     ) {
+        if (!isUser) {
+            if (showTail) MiniAvatar() else Spacer(Modifier.width(26.dp))
+            Spacer(Modifier.width(8.dp))
+        }
         Box(
             modifier = Modifier
-                .align(if (isUser) Alignment.CenterEnd else Alignment.CenterStart)
-                .widthIn(max = 300.dp)
+                .widthIn(max = 290.dp)
                 .then(
                     if (isUser) {
                         Modifier.shadow(6.dp, shape)
@@ -468,9 +591,10 @@ private fun MessageBubble(message: ChatMessage) {
                         Image(
                             bitmap = bitmap,
                             contentDescription = "Attached photo",
-                            contentScale = ContentScale.FillWidth,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(220.dp)
                                 .clip(RoundedCornerShape(14.dp))
                         )
                         Spacer(Modifier.height(6.dp))
