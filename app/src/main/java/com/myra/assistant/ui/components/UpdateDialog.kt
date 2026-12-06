@@ -87,7 +87,7 @@ fun UpdateDialog(latestBuild: Int, onDismiss: () -> Unit) {
                 Text(
                     when (phase) {
                         Phase.Ready ->
-                            "MYRA build $latestBuild is ready. It will download right here in the app — then just tap Install."
+                            "A new version of MYRA is ready. It will download right here in the app — then just tap Install."
                         is Phase.Downloading ->
                             "Please keep the app open while the new version downloads."
                         Phase.Done ->

@@ -192,11 +192,11 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                                     latest == null ->
                                         updateStatus = "Couldn't check — please check your connection"
                                     latest > installed -> {
-                                        updateStatus = "New build $latest found"
+                                        updateStatus = "New version available 🎉"
                                         showUpdateBuild = latest
                                     }
                                     else ->
-                                        updateStatus = "You're on the latest version (build $installed) ✅"
+                                        updateStatus = "You're on the latest version ✅"
                                 }
                             }
                         },
