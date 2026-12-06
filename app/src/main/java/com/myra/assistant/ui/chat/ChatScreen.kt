@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -117,12 +118,21 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
         if (messages.isEmpty()) return@LaunchedEffect
         // The typing bubble sits one past the last message.
         val target = if (chatBusy) messages.size else messages.lastIndex
+        val lastIsMine = messages.lastOrNull()?.role == "user"
         if (!initialScrollDone) {
             // Open the chat at the very latest message.
             initialScrollDone = true
             listState.scrollToItem(target)
-        } else if (atBottom) {
+        } else if (atBottom || lastIsMine) {
+            // My own sends always pin to the bottom (WhatsApp behaviour);
+            // incoming replies only follow when I am already at the bottom.
             listState.animateScrollToItem(target)
+            if (messages.lastOrNull()?.imagePath != null) {
+                // A photo bubble settles a beat later — re-pin so the
+                // photo lands fully in view without a manual scroll.
+                delay(350)
+                listState.animateScrollToItem(target)
+            }
         }
     }
 
@@ -339,32 +349,44 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = { launchCamera() },
-                        modifier = Modifier.size(48.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .clickable { launchCamera() },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.PhotoCamera,
                             contentDescription = "Take photo",
-                            tint = MyraTextSecondary,
-                            modifier = Modifier.size(24.dp)
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(21.dp)
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier.size(48.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .clickable {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.AddPhotoAlternate,
                             contentDescription = "Attach photo",
-                            tint = MyraTextSecondary,
-                            modifier = Modifier.size(24.dp)
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(21.dp)
                         )
                     }
+                    Spacer(Modifier.width(4.dp))
                     TextField(
                         value = draft,
                         onValueChange = { draft = it },
@@ -625,16 +647,51 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         }
                     }
                     if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = "Attached photo",
-                            contentScale = ContentScale.Crop,
+                        // WhatsApp-style sizing: natural aspect ratio inside
+                        // sensible caps, never a giant full-bubble slab.
+                        val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
+                        val effAspect = aspect.coerceIn(0.8f, 1.91f)
+                        val photoSize = if (effAspect >= 1f) {
+                            262f to (262f / effAspect)
+                        } else {
+                            (300f * effAspect) to 300f
+                        }
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(250.dp)
+                                .size(photoSize.first.dp, photoSize.second.dp)
                                 .clip(RoundedCornerShape(14.dp))
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.14f),
+                                    RoundedCornerShape(14.dp)
+                                )
                                 .clickable { showFull = true }
-                        )
+                        ) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = "Attached photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            // Time rides on the photo itself (WhatsApp style),
+                            // in a small dark pill at the bottom-right corner.
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .background(
+                                        Color.Black.copy(alpha = 0.5f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = time,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                                    color = Color.White
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(6.dp))
                         if (showFull) {
                             Dialog(
@@ -678,12 +735,14 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
-                Text(
-                    text = time,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                    color = Color.White.copy(alpha = 0.65f),
-                    modifier = Modifier.align(Alignment.End).padding(top = 3.dp)
-                )
+                if (message.imagePath == null) {
+                    Text(
+                        text = time,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        color = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.align(Alignment.End).padding(top = 3.dp)
+                    )
+                }
             }
         }
     }
