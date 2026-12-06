@@ -612,6 +612,26 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         animationSpec = tween(260),
         label = "bubbleIn"
     )
+    // Decode the photo up here so the bubble can hug the photo's width:
+    // the caption then wraps inside the photo's width (WhatsApp style)
+    // instead of stretching the bubble into a big empty frame.
+    val bitmap = remember(message.imagePath) {
+        message.imagePath?.let { path ->
+            try {
+                BitmapFactory.decodeFile(path)?.asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+    val photoSize: Pair<Float, Float>? = bitmap?.let { bmp ->
+        val aspect = bmp.width.toFloat() / bmp.height.toFloat()
+        if (aspect >= 262f / 340f) {
+            262f to (262f / aspect)
+        } else {
+            (340f * aspect) to 340f
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().graphicsLayer {
             alpha = enter
@@ -626,7 +646,13 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         }
         Box(
             modifier = Modifier
-                .widthIn(max = 320.dp)
+                .then(
+                    if (photoSize != null) {
+                        Modifier.width((photoSize.first + 8f).dp)
+                    } else {
+                        Modifier.widthIn(max = 320.dp)
+                    }
+                )
                 .then(
                     if (isUser) {
                         Modifier.shadow(6.dp, shape)
@@ -639,94 +665,77 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         ) {
             Column(
                 modifier = Modifier.padding(
-                    horizontal = if (message.imagePath != null) 4.dp else 14.dp,
-                    vertical = if (message.imagePath != null) 4.dp else 10.dp
+                    horizontal = if (photoSize != null) 4.dp else 14.dp,
+                    vertical = if (photoSize != null) 4.dp else 10.dp
                 )
             ) {
-                message.imagePath?.let { path ->
-                    val bitmap = remember(path) {
-                        try {
-                            BitmapFactory.decodeFile(path)?.asImageBitmap()
-                        } catch (e: Exception) {
-                            null
-                        }
-                    }
-                    if (bitmap != null) {
-                        // Full photo at its natural aspect ratio — never
-                        // cropped — inside a 262 x 340 cap.
-                        val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
-                        val photoSize = if (aspect >= 262f / 340f) {
-                            262f to (262f / aspect)
-                        } else {
-                            (340f * aspect) to 340f
-                        }
+                if (bitmap != null && photoSize != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(photoSize.first.dp, photoSize.second.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = 0.14f),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .clickable { showFull = true }
+                    ) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = "Attached photo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        // Time rides on the photo itself (WhatsApp style),
+                        // in a small dark pill at the bottom-right corner.
                         Box(
                             modifier = Modifier
-                                .size(photoSize.first.dp, photoSize.second.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(
-                                    1.dp,
-                                    Color.White.copy(alpha = 0.14f),
-                                    RoundedCornerShape(14.dp)
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .background(
+                                    Color.Black.copy(alpha = 0.5f),
+                                    RoundedCornerShape(8.dp)
                                 )
-                                .clickable { showFull = true }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Image(
-                                bitmap = bitmap,
-                                contentDescription = "Attached photo",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
+                            Text(
+                                text = time,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                                color = Color.White
                             )
-                            // Time rides on the photo itself (WhatsApp style),
-                            // in a small dark pill at the bottom-right corner.
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    if (showFull) {
+                        Dialog(
+                            onDismissRequest = { showFull = false },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(6.dp)
-                                    .background(
-                                        Color.Black.copy(alpha = 0.5f),
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .fillMaxSize()
+                                    .background(Color.Black)
+                                    .clickable { showFull = false },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = time,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                    color = Color.White
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = "Photo, full screen",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        if (showFull) {
-                            Dialog(
-                                onDismissRequest = { showFull = false },
-                                properties = DialogProperties(usePlatformDefaultWidth = false)
-                            ) {
-                                Box(
+                                IconButton(
+                                    onClick = { showFull = false },
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black)
-                                        .clickable { showFull = false },
-                                    contentAlignment = Alignment.Center
+                                        .align(Alignment.TopEnd)
+                                        .padding(14.dp)
                                 ) {
-                                    Image(
-                                        bitmap = bitmap,
-                                        contentDescription = "Photo, full screen",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize()
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Close",
+                                        tint = Color.White
                                     )
-                                    IconButton(
-                                        onClick = { showFull = false },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(14.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Close,
-                                            contentDescription = "Close",
-                                            tint = Color.White
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -737,14 +746,14 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         text = message.text,
                         color = Color.White,
                         style = MaterialTheme.typography.bodyLarge,
-                        modifier = if (message.imagePath != null) {
+                        modifier = if (photoSize != null) {
                             Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         } else {
                             Modifier
                         }
                     )
                 }
-                if (message.imagePath == null) {
+                if (photoSize == null) {
                     Text(
                         text = time,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
