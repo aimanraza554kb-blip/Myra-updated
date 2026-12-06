@@ -30,15 +30,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.myra.assistant.data.model.GeminiModel
 import com.myra.assistant.data.model.Personality
 import com.myra.assistant.data.model.VoiceOption
+import com.myra.assistant.util.UpdateChecker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.myra.assistant.ui.components.GlassCard
 import com.myra.assistant.ui.components.ParticleBackground
 import com.myra.assistant.ui.theme.MyraTextFaint
@@ -169,26 +175,24 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
 
             SectionLabel("APP UPDATE")
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val ctx = LocalContext.current
+                val scope = rememberCoroutineScope()
                 var updateStatus by remember { mutableStateOf("") }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.Button(
                         onClick = {
                             updateStatus = "Check ho raha hai…"
                             scope.launch {
-                                val latest = kotlinx.coroutines.withContext(
-                                    kotlinx.coroutines.Dispatchers.IO
-                                ) { com.myra.assistant.util.UpdateChecker.latestBuild() }
-                                val installed = com.myra.assistant.util.UpdateChecker
-                                    .installedBuild(ctx)
+                                val latest = withContext(Dispatchers.IO) {
+                                    UpdateChecker.latestBuild()
+                                }
+                                val installed = UpdateChecker.installedBuild(ctx)
                                 when {
                                     latest == null ->
                                         updateStatus = "Check nahi ho saka — net check karo"
                                     latest > installed -> {
                                         updateStatus = "Naya build $latest mil gaya — download ho raha hai…"
-                                        com.myra.assistant.util.UpdateChecker
-                                            .downloadUpdate(ctx.applicationContext)
+                                        UpdateChecker.downloadUpdate(ctx.applicationContext)
                                     }
                                     else ->
                                         updateStatus = "Tum latest version par ho (build $installed) ✅"
