@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 /** Outcome of a REST chat call — failures carry Google's own error text. */
 sealed class RestResult {
     data class Ok(val text: String) : RestResult()
-    data class Fail(val reason: String) : RestResult()
+    data class Fail(val reason: String, val modelUnavailable: Boolean = false) : RestResult()
 }
 
 /**
@@ -26,11 +26,19 @@ sealed class RestResult {
  */
 object GeminiRestClient {
 
-    // Vision-capable, fast and cheap — used for chat + photo questions
-    // regardless of which Live voice model is selected in Settings.
-    private const val CHAT_MODEL = "gemini-2.5-flash"
-    private const val ENDPOINT =
-        "https://generativelanguage.googleapis.com/v1beta/models/$CHAT_MODEL:generateContent"
+    // Vision-capable chat models, tried in order. Google retires model
+    // names over time (gemini-2.5-flash was pulled for new users in
+    // Dec 2026 — its own 404 message named gemini-3.5-flash-lite as the
+    // replacement), so on a 404 the next model is tried automatically
+    // instead of the chat dying.
+    private val CHAT_MODELS = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-flash-latest",
+        "gemini-3.5-flash"
+    )
+
+    private fun endpoint(model: String) =
+        "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -40,6 +48,8 @@ object GeminiRestClient {
     /**
      * Ask Gemini a question, optionally with a JPEG photo attached.
      * [history] carries earlier chat turns so follow-up questions work.
+     * Retired/unavailable models (404) fall through to the next model in
+     * [CHAT_MODELS]; any other failure is returned at once.
      */
     fun ask(
         apiKey: String,
@@ -49,6 +59,24 @@ object GeminiRestClient {
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
+        var lastFail: RestResult.Fail? = null
+        for (model in CHAT_MODELS) {
+            val result = askModel(key, model, question, jpegBase64, history)
+            if (result is RestResult.Ok) return result
+            val fail = result as RestResult.Fail
+            if (!fail.modelUnavailable) return fail
+            lastFail = fail
+        }
+        return lastFail ?: RestResult.Fail("Koi chat model available nahi mila.")
+    }
+
+    private fun askModel(
+        key: String,
+        model: String,
+        question: String,
+        jpegBase64: String?,
+        history: List<ChatMessage>
+    ): RestResult {
         return try {
             val contents = JSONArray()
 
@@ -105,14 +133,15 @@ object GeminiRestClient {
                             JSONObject().put(
                                 "text",
                                 "You are MYRA, a friendly assistant. Reply helpfully and briefly, " +
-                                    "in the same language the user writes in (Urdu, Roman Urdu or English)."
+                                    "in the same language the user writes in (Urdu, Roman Urdu or English). " +
+                                    "Always stay polite and respectful."
                             )
                         )
                     )
                 )
 
             val request = Request.Builder()
-                .url("$ENDPOINT?key=$key")
+                .url("${endpoint(model)}?key=$key")
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
@@ -126,7 +155,8 @@ object GeminiRestClient {
                         null
                     }
                     return RestResult.Fail(
-                        "Google error ${resp.code}: ${googleMsg ?: "koi tafseel nahi mili"}"
+                        "Google error ${resp.code}: ${googleMsg ?: "koi tafseel nahi mili"}",
+                        modelUnavailable = resp.code == 404
                     )
                 }
                 val json = JSONObject(raw)

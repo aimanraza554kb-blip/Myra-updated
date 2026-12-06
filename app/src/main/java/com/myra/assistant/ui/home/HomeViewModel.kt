@@ -57,18 +57,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun sendText(text: String) = session.sendText(text)
 
     /**
-     * Typed chat send. While the voice session is live the text goes to
-     * that session (MYRA can also act on it, e.g. phone tools); when the
-     * session is off the chat still works through the REST client, so the
-     * chat screen is never a dead end.
+     * Typed chat send — ALWAYS answered through the REST client, whether
+     * the voice session is running or stopped, so the chat never depends
+     * on the Live connection and always replies. (Voice conversation
+     * itself still runs over the microphone/Live session as before.)
      */
     fun sendChatText(text: String) {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return
-        if (active.value) {
-            session.sendText(trimmed)
-            return
-        }
         viewModelScope.launch {
             conversation.add(ChatMessage.Role.USER, trimmed)
             val history = conversation.recentForContext(11).dropLast(1)

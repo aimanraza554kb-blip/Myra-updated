@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -42,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,8 +76,28 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     var pickedImage by remember { mutableStateOf<Uri?>(null) }
 
     val listState = rememberLazyListState()
+    // Only follow new messages when the user is already at the bottom —
+    // while they are scrolled up reading, never yank the list down
+    // (voice transcripts landing used to do exactly that).
+    val atBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            if (total == 0) true
+            else (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= total - 2
+        }
+    }
+    var initialScrollDone by remember { mutableStateOf(false) }
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+        if (messages.isEmpty()) return@LaunchedEffect
+        if (!initialScrollDone) {
+            // Chat khulte hi sab se aakhri message par — purani chat
+            // parhne ke liye upar scroll karna pare, ulta nahi.
+            initialScrollDone = true
+            listState.scrollToItem(messages.lastIndex)
+        } else if (atBottom) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
     }
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -143,7 +165,8 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
             ) {
                 items(messages, key = { it.id }) { message -> MessageBubble(message) }
             }
