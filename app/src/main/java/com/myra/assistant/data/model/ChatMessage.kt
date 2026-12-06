@@ -5,7 +5,9 @@ data class ChatMessage(
     val id: Long = 0,
     val role: Role,
     val text: String,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    /** Local file path of an attached photo, when the message carries one. */
+    val imagePath: String? = null
 ) {
     enum class Role { USER, ASSISTANT }
 }

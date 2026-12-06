@@ -8,5 +8,7 @@ data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val role: String,
     val text: String,
-    val timestamp: Long
+    val timestamp: Long,
+    /** Local file path of an attached photo, if any. */
+    val imagePath: String? = null
 )

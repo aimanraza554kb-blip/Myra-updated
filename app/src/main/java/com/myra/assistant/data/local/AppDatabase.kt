@@ -14,7 +14,7 @@ import com.myra.assistant.util.Constants
  */
 @Database(
     entities = [MessageEntity::class, MemoryEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

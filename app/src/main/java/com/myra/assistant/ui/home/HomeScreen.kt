@@ -72,6 +72,13 @@ fun HomeScreen(
                 }
             }
 
+            Text(
+                text = "Assalam-o-Alaikum! Main MYRA hun 👋",
+                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                color = MyraTextSecondary,
+                textAlign = TextAlign.Center
+            )
+
             AnimatedOrb(
                 amplitude = amplitude,
                 speaking = state == ConnectionState.SPEAKING,
@@ -118,8 +125,11 @@ fun HomeScreen(
                         contentDescription = "Toggle mic"
                     )
                 }
-                androidx.compose.material3.Button(onClick = viewModel::toggleSession) {
-                    Text(if (active) "Stop" else "Start MYRA")
+                androidx.compose.material3.Button(
+                    onClick = viewModel::toggleSession,
+                    modifier = Modifier.height(56.dp)
+                ) {
+                    Text(if (active) "⏹ Stop" else "🎙 Start MYRA")
                 }
                 IconButton(onClick = viewModel::togglePlayback) {
                     Icon(
@@ -127,6 +137,13 @@ fun HomeScreen(
                         contentDescription = "Toggle playback"
                     )
                 }
+            }
+
+            androidx.compose.material3.OutlinedButton(
+                onClick = onOpenChat,
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) {
+                Text("💬 Chat with MYRA — likho ya photo bhejo")
             }
         }
     }
