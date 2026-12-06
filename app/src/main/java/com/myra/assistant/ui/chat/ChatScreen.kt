@@ -637,7 +637,12 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     }
                 )
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (message.imagePath != null) 4.dp else 14.dp,
+                    vertical = if (message.imagePath != null) 4.dp else 10.dp
+                )
+            ) {
                 message.imagePath?.let { path ->
                     val bitmap = remember(path) {
                         try {
@@ -647,14 +652,13 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         }
                     }
                     if (bitmap != null) {
-                        // WhatsApp-style sizing: natural aspect ratio inside
-                        // sensible caps, never a giant full-bubble slab.
+                        // Full photo at its natural aspect ratio — never
+                        // cropped — inside a 262 x 340 cap.
                         val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
-                        val effAspect = aspect.coerceIn(0.8f, 1.91f)
-                        val photoSize = if (effAspect >= 1f) {
-                            262f to (262f / effAspect)
+                        val photoSize = if (aspect >= 262f / 340f) {
+                            262f to (262f / aspect)
                         } else {
-                            (300f * effAspect) to 300f
+                            (340f * aspect) to 340f
                         }
                         Box(
                             modifier = Modifier
@@ -670,7 +674,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             Image(
                                 bitmap = bitmap,
                                 contentDescription = "Attached photo",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )
                             // Time rides on the photo itself (WhatsApp style),
@@ -732,7 +736,12 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     Text(
                         text = message.text,
                         color = Color.White,
-                        style = MaterialTheme.typography.bodyLarge
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = if (message.imagePath != null) {
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        } else {
+                            Modifier
+                        }
                     )
                 }
                 if (message.imagePath == null) {
