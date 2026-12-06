@@ -1,13 +1,10 @@
 package com.myra.assistant.util
 
 import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
 import android.os.Environment
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import okhttp3.OkHttpClient
@@ -19,9 +16,11 @@ import java.util.concurrent.TimeUnit
 /**
  * Cloud updates: every push to the GitHub repo builds the APK in GitHub
  * Actions and publishes it to one fixed release. The app reads the tiny
- * version.json from that same release, compares its build number with
- * the installed one, and can download + open the installer for the new
- * APK — no manual APK hunting ever again.
+ * version.json from that same release and compares its build number with
+ * the installed one. Downloads run through the system DownloadManager,
+ * but progress and the Install action live INSIDE the app (the update
+ * dialog polls the download and offers its own Install button) — no
+ * reliance on the download notification or a broadcast receiver.
  */
 object UpdateChecker {
 
@@ -57,49 +56,60 @@ object UpdateChecker {
         1
     }
 
+    /** Where the update APK lands on disk. */
+    fun downloadedApk(context: Context): File = File(
+        context.applicationContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+        APK_NAME
+    )
+
     /**
-     * Download the latest APK with the system DownloadManager; when the
-     * download finishes, open the package installer automatically.
+     * Start downloading the latest APK in the background.
+     * Returns the DownloadManager id so the UI can poll progress.
      */
-    fun downloadUpdate(context: Context) {
+    fun downloadUpdate(context: Context): Long {
         val appContext = context.applicationContext
-        val target = File(
-            appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
-            APK_NAME
-        )
+        val target = downloadedApk(appContext)
         if (target.exists()) target.delete()
 
         val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val request = DownloadManager.Request(Uri.parse(APK_URL))
             .setTitle("MYRA update")
-            .setDescription("Naya version download ho raha hai…")
+            .setDescription("Downloading the new version…")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalFilesDir(
                 appContext, Environment.DIRECTORY_DOWNLOADS, APK_NAME
             )
             .setMimeType("application/vnd.android.package-archive")
-        val downloadId = dm.enqueue(request)
-
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                if (intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L) != downloadId) return
-                try {
-                    appContext.unregisterReceiver(this)
-                } catch (e: Exception) {
-                    // already unregistered
-                }
-                openInstaller(appContext, target)
-            }
-        }
-        ContextCompat.registerReceiver(
-            appContext,
-            receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        return dm.enqueue(request)
     }
 
-    private fun openInstaller(context: Context, apk: File) {
+    /** Snapshot of an in-progress download, or null if the id is unknown. */
+    data class DlStatus(val status: Int, val downloaded: Long, val total: Long)
+
+    fun downloadStatus(context: Context, downloadId: Long): DlStatus? = try {
+        val dm = context.applicationContext
+            .getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        dm.query(DownloadManager.Query().setFilterById(downloadId))?.use { c ->
+            if (!c.moveToFirst()) null
+            else DlStatus(
+                status = c.getInt(
+                    c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                ),
+                downloaded = c.getLong(
+                    c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                ),
+                total = c.getLong(
+                    c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                )
+            )
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Open the system installer for the downloaded APK. */
+    fun openInstaller(context: Context) {
+        val apk = downloadedApk(context)
         if (!apk.exists()) return
         try {
             val uri = FileProvider.getUriForFile(
@@ -114,8 +124,8 @@ object UpdateChecker {
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            // If the installer cannot open, the downloaded APK still sits
-            // in the app's Download folder for a manual tap.
+            // Installer could not open — the dialog keeps its Install
+            // button so the user can retry with the app in foreground.
         }
     }
 }

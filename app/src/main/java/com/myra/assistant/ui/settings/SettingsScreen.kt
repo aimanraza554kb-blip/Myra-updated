@@ -67,6 +67,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     var overlay by remember { mutableStateOf(viewModel.overlay()) }
     var learning by remember { mutableStateOf(viewModel.learningMode()) }
     var debug by remember { mutableStateOf(viewModel.debugLogs()) }
+    var showUpdateBuild by remember { mutableStateOf<Int?>(null) }
 
     val fieldShape = RoundedCornerShape(16.dp)
 
@@ -191,8 +192,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                                     latest == null ->
                                         updateStatus = "Couldn't check — please check your connection"
                                     latest > installed -> {
-                                        updateStatus = "New build $latest found — downloading…"
-                                        UpdateChecker.downloadUpdate(ctx.applicationContext)
+                                        updateStatus = "New build $latest found"
+                                        showUpdateBuild = latest
                                     }
                                     else ->
                                         updateStatus = "You're on the latest version (build $installed) ✅"
@@ -219,6 +220,14 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
             Spacer(Modifier.height(4.dp))
+        }
+
+        // In-app update flow (download progress + Install button)
+        showUpdateBuild?.let { build ->
+            com.myra.assistant.ui.components.UpdateDialog(
+                latestBuild = build,
+                onDismiss = { showUpdateBuild = null }
+            )
         }
     }
 }

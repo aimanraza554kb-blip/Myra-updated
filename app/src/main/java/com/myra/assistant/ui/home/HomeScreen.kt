@@ -122,19 +122,9 @@ fun HomeScreen(
         }
     }
     if (availableBuild != null && !updateDismissed) {
-        AlertDialog(
-            onDismissRequest = { updateDismissed = true },
-            title = { Text("New version available 🎉") },
-            text = { Text("MYRA build $availableBuild is ready. The app won't close — the new version will simply download and install.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    UpdateChecker.downloadUpdate(appContext)
-                    updateDismissed = true
-                }) { Text("Update now") }
-            },
-            dismissButton = {
-                TextButton(onClick = { updateDismissed = true }) { Text("Later") }
-            }
+        com.myra.assistant.ui.components.UpdateDialog(
+            latestBuild = availableBuild!!,
+            onDismiss = { updateDismissed = true }
         )
     }
 
