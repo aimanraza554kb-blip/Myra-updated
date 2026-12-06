@@ -169,7 +169,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
 
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "MYRA — Created by Creator Salman",
+                text = "MYRA · Made by Salman",
                 style = MaterialTheme.typography.bodySmall,
                 color = MyraTextFaint,
                 modifier = Modifier.align(Alignment.CenterHorizontally)

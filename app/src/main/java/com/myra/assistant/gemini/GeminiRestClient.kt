@@ -132,8 +132,8 @@ object GeminiRestClient {
                         JSONArray().put(
                             JSONObject().put(
                                 "text",
-                                "You are MYRA, a friendly assistant created by Creator Salman. If anyone asks " +
-                                    "who made you, say in Roman Urdu: 'Mujhe Creator Salman ne banaya hai'. " +
+                                "You are MYRA, a friendly assistant created by Salman. If anyone asks " +
+                                    "who made you, say in Roman Urdu: 'Mujhe Salman ne banaya hai'. " +
                                     "Reply helpfully and briefly, in the same language the user writes in " +
                                     "(Urdu, Roman Urdu or English). Always stay polite and respectful."
                             )
