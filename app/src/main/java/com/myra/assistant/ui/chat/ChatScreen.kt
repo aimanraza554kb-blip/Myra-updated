@@ -118,7 +118,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
         if (messages.isEmpty()) return@LaunchedEffect
         // The typing bubble sits one past the last message.
         val target = if (chatBusy) messages.size else messages.lastIndex
-        val lastIsMine = messages.lastOrNull()?.role == "user"
+        val lastIsMine = messages.lastOrNull()?.role == ChatMessage.Role.USER
         if (!initialScrollDone) {
             // Open the chat at the very latest message.
             initialScrollDone = true
