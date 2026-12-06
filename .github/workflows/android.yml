@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,7 +39,7 @@ jobs:
           gradle projects --no-daemon
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -44,3 +47,16 @@ jobs:
           name: MYRA-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Publish to ONE fixed release so the download link never changes
+      # and the app itself can check for updates (version.json).
+      - name: Publish APK to fixed download link
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '{"build": %s}' '${{ github.run_number }}' > version.json
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest "app/build/outputs/apk/debug/app-debug.apk" "version.json" \
+            --title "MYRA — latest build ${{ github.run_number }}" \
+            --notes "Automatic cloud build ${{ github.run_number }} (commit ${{ github.sha }}). Download app-debug.apk and open it to install. The MYRA app can also update itself from inside."
