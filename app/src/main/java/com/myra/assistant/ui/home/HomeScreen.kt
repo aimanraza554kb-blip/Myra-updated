@@ -81,7 +81,20 @@ fun HomeScreen(
     val appContext = LocalContext.current.applicationContext
     var availableBuild by remember { mutableStateOf<Int?>(null) }
     var updateDismissed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    // Re-check on EVERY resume, not just first composition: if the app
+    // was sitting in the background when a new build was published, the
+    // old one-shot check never ran again and no update was offered.
+    var checkTick by remember { mutableStateOf(0) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) checkTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(checkTick) {
+        if (checkTick == 0) return@LaunchedEffect
         val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             UpdateChecker.latestBuild()
         }

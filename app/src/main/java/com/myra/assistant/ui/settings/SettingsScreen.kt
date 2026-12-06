@@ -167,6 +167,46 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 }
             }
 
+            SectionLabel("APP UPDATE")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var updateStatus by remember { mutableStateOf("") }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            updateStatus = "Check ho raha hai…"
+                            scope.launch {
+                                val latest = kotlinx.coroutines.withContext(
+                                    kotlinx.coroutines.Dispatchers.IO
+                                ) { com.myra.assistant.util.UpdateChecker.latestBuild() }
+                                val installed = com.myra.assistant.util.UpdateChecker
+                                    .installedBuild(ctx)
+                                when {
+                                    latest == null ->
+                                        updateStatus = "Check nahi ho saka — net check karo"
+                                    latest > installed -> {
+                                        updateStatus = "Naya build $latest mil gaya — download ho raha hai…"
+                                        com.myra.assistant.util.UpdateChecker
+                                            .downloadUpdate(ctx.applicationContext)
+                                    }
+                                    else ->
+                                        updateStatus = "Tum latest version par ho (build $installed) ✅"
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Naya version check karo") }
+                    if (updateStatus.isNotBlank()) {
+                        Text(
+                            updateStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MyraTextSecondary
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "MYRA · Made by Salman",
