@@ -68,6 +68,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -578,6 +580,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     val time = remember(message.timestamp) {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp))
     }
+    var showFull by remember { mutableStateOf(false) }
     val shape = bubbleShape(isUser, showTail)
     // Soft entrance: each bubble fades and rises into place.
     var shown by remember { mutableStateOf(false) }
@@ -601,7 +604,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         }
         Box(
             modifier = Modifier
-                .widthIn(max = 290.dp)
+                .widthIn(max = 320.dp)
                 .then(
                     if (isUser) {
                         Modifier.shadow(6.dp, shape)
@@ -628,10 +631,44 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(220.dp)
+                                .height(250.dp)
                                 .clip(RoundedCornerShape(14.dp))
+                                .clickable { showFull = true }
                         )
                         Spacer(Modifier.height(6.dp))
+                    }
+                    if (showFull) {
+                        Dialog(
+                            onDismissRequest = { showFull = false },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black)
+                                    .clickable { showFull = false },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = "Photo, full screen",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                IconButton(
+                                    onClick = { showFull = false },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(14.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Close",
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (message.text.isNotBlank()) {
