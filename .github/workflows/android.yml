@@ -38,7 +38,23 @@ jobs:
           echo '--- gradle projects ---'
           gradle projects --no-daemon
 
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/myra-release.jks"
+            echo "MYRA_KEYSTORE_PATH=$RUNNER_TEMP/myra-release.jks" >> "$GITHUB_ENV"
+            echo 'Signing keystore ready'
+          else
+            echo 'No signing secret set - debug signing will be used'
+          fi
+
       - name: Build debug APK
+        env:
+          MYRA_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          MYRA_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          MYRA_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleDebug --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
 
       - name: Upload debug APK
