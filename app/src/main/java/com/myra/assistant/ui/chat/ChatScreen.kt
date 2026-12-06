@@ -465,36 +465,61 @@ private fun MiniAvatar() {
  * the bottom corner (only on the last bubble of a group). The tail zone
  * is reserved inside the shape's height.
  */
-private fun chatBubbleShape(isUser: Boolean, tail: Boolean): Shape =
+private fun chatBubbleShape(
+    isUser: Boolean,
+    tail: Boolean,
+    r: Float,
+    tailDepth: Float,
+    spikeNear: Float,
+    spikeTip: Float,
+    spikeFar: Float
+): Shape =
     GenericShape { size, _ ->
         val w = size.width
         val h = size.height
-        val tailDepth = if (tail) 6.dp.toPx() else 0f
-        val bodyBottom = h - tailDepth
-        val r = minOf(20.dp.toPx(), bodyBottom / 2f)
-        moveTo(r, 0f)
-        lineTo(w - r, 0f)
-        arcTo(Rect(w - 2 * r, 0f, w, 2 * r), -90f, 90f, false)
-        lineTo(w, bodyBottom - r)
-        arcTo(Rect(w - 2 * r, bodyBottom - 2 * r, w, bodyBottom), 0f, 90f, false)
+        val depth = if (tail) tailDepth else 0f
+        val bodyBottom = h - depth
+        val radius = minOf(r, bodyBottom / 2f)
+        moveTo(radius, 0f)
+        lineTo(w - radius, 0f)
+        arcTo(Rect(w - 2 * radius, 0f, w, 2 * radius), -90f, 90f, false)
+        lineTo(w, bodyBottom - radius)
+        arcTo(Rect(w - 2 * radius, bodyBottom - 2 * radius, w, bodyBottom), 0f, 90f, false)
         if (tail && isUser) {
-            lineTo(w - 26.dp.toPx(), bodyBottom)
-            lineTo(w - 34.dp.toPx(), h)
-            lineTo(w - 42.dp.toPx(), bodyBottom)
+            lineTo(w - spikeNear, bodyBottom)
+            lineTo(w - spikeTip, h)
+            lineTo(w - spikeFar, bodyBottom)
         }
         if (tail && !isUser) {
-            lineTo(42.dp.toPx(), bodyBottom)
+            lineTo(spikeFar, bodyBottom)
+            lineTo(spikeTip, h)
+            lineTo(spikeNear, bodyBottom)
         }
-        if (tail && !isUser) {
-            lineTo(34.dp.toPx(), h)
-            lineTo(26.dp.toPx(), bodyBottom)
-        }
-        lineTo(r, bodyBottom)
-        arcTo(Rect(0f, bodyBottom - 2 * r, 2 * r, bodyBottom), 90f, 90f, false)
-        lineTo(0f, r)
-        arcTo(Rect(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
+        lineTo(radius, bodyBottom)
+        arcTo(Rect(0f, bodyBottom - 2 * radius, 2 * radius, bodyBottom), 90f, 90f, false)
+        lineTo(0f, radius)
+        arcTo(Rect(0f, 0f, 2 * radius, 2 * radius), 180f, 90f, false)
         close()
     }
+
+/** Bubble shape with dp values resolved against the current density. */
+@Composable
+private fun bubbleShape(isUser: Boolean, tail: Boolean): Shape {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(isUser, tail, density) {
+        with(density) {
+            chatBubbleShape(
+                isUser = isUser,
+                tail = tail,
+                r = 20.dp.toPx(),
+                tailDepth = 6.dp.toPx(),
+                spikeNear = 26.dp.toPx(),
+                spikeTip = 34.dp.toPx(),
+                spikeFar = 42.dp.toPx()
+            )
+        }
+    }
+}
 
 @Composable
 private fun TypingBubble() {
@@ -514,8 +539,8 @@ private fun TypingBubble() {
             Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.07f), chatBubbleShape(false, true))
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), chatBubbleShape(false, true))
+                    .background(Color.White.copy(alpha = 0.07f), bubbleShape(false, true))
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), bubbleShape(false, true))
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -544,7 +569,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     val time = remember(message.timestamp) {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp))
     }
-    val shape = chatBubbleShape(isUser, showTail)
+    val shape = bubbleShape(isUser, showTail)
     // Soft entrance: each bubble fades and rises into place.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
