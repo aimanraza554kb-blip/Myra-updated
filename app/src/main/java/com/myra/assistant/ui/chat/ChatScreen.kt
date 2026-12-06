@@ -335,24 +335,32 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.Bottom
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { launchCamera() }) {
+                    IconButton(
+                        onClick = { launchCamera() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(
                             Icons.Filled.PhotoCamera,
                             contentDescription = "Take photo",
-                            tint = MyraTextSecondary
+                            tint = MyraTextSecondary,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
-                    IconButton(onClick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }) {
+                    IconButton(
+                        onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(
                             Icons.Filled.AddPhotoAlternate,
                             contentDescription = "Attach photo",
-                            tint = MyraTextSecondary
+                            tint = MyraTextSecondary,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     TextField(

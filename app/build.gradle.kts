@@ -23,8 +23,23 @@ android {
         vectorDrawables { useSupportLibrary = true }
     }
 
+    signingConfigs {
+        create("ci") {
+            val ksPath = System.getenv("MYRA_KEYSTORE_PATH")
+            if (ksPath != null) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("MYRA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MYRA_KEY_ALIAS")
+                keyPassword = System.getenv("MYRA_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (System.getenv("MYRA_KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("ci")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -32,6 +47,9 @@ android {
             )
         }
         debug {
+            if (System.getenv("MYRA_KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("ci")
+            }
             isMinifyEnabled = false
         }
     }
