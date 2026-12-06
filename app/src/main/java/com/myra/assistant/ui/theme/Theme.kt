@@ -10,15 +10,17 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val MyraColorScheme = darkColorScheme(
-    primary = MyraRed,
-    secondary = MyraPurple,
-    tertiary = MyraPurpleDeep,
+    primary = MyraViolet,
+    secondary = MyraMagenta,
+    tertiary = MyraCyan,
     background = MyraBlack,
     surface = MyraSurface,
+    surfaceVariant = MyraSurfaceHigh,
     onPrimary = MyraTextPrimary,
     onSecondary = MyraTextPrimary,
     onBackground = MyraTextPrimary,
-    onSurface = MyraTextPrimary
+    onSurface = MyraTextPrimary,
+    onSurfaceVariant = MyraTextSecondary
 )
 
 @Composable

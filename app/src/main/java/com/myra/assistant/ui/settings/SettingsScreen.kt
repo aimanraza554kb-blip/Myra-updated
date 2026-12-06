@@ -1,19 +1,28 @@
 package com.myra.assistant.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -24,11 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.myra.assistant.data.model.GeminiModel
 import com.myra.assistant.data.model.Personality
 import com.myra.assistant.data.model.VoiceOption
 import com.myra.assistant.ui.components.GlassCard
+import com.myra.assistant.ui.components.ParticleBackground
+import com.myra.assistant.ui.theme.MyraTextFaint
+import com.myra.assistant.ui.theme.MyraTextPrimary
+import com.myra.assistant.ui.theme.MyraTextSecondary
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
@@ -47,89 +62,152 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     var learning by remember { mutableStateOf(viewModel.learningMode()) }
     var debug by remember { mutableStateOf(viewModel.debugLogs()) }
 
-    Column(
-        modifier = Modifier.fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text("Settings", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-        }
+    val fieldShape = RoundedCornerShape(16.dp)
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Gemini API key")
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it; viewModel.setApiKey(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("AIza...") }
-                )
-            }
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
+        ParticleBackground()
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Model")
-                GeminiModel.entries.forEach { option ->
-                    ChoiceRow(option.displayName, model == option) { model = option; viewModel.setModel(option) }
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // ── Header ──────────────────────────────────────────────
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MyraTextPrimary
+                    )
+                }
+                Spacer(Modifier.size(12.dp))
+                Column {
+                    Text("Settings", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "MYRA ko apne hisaab se set karo",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MyraTextSecondary
+                    )
                 }
             }
-        }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Personality")
-                Personality.entries.forEach { option ->
-                    ChoiceRow(option.displayName, personality == option) { personality = option; viewModel.setPersonality(option) }
+            SectionLabel("CONNECTION")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Gemini API key", style = MaterialTheme.typography.labelLarge)
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it; viewModel.setApiKey(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("AIza...") },
+                        shape = fieldShape,
+                        singleLine = true
+                    )
                 }
             }
-        }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Voice")
-                VoiceOption.entries.forEach { option ->
-                    ChoiceRow(option.voiceName, voice == option) { voice = option; viewModel.setVoice(option) }
+            SectionLabel("AI MODEL")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    GeminiModel.entries.forEach { option ->
+                        ChoiceRow(option.displayName, model == option) { model = option; viewModel.setModel(option) }
+                    }
                 }
             }
-        }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(userName, { userName = it; viewModel.setUserName(it) }, Modifier.fillMaxWidth(), label = { Text("Your name") })
-                OutlinedTextField(userProfile, { userProfile = it; viewModel.setUserProfile(it) }, Modifier.fillMaxWidth(), label = { Text("About you (profile)") })
-                OutlinedTextField(custom, { custom = it; viewModel.setCustomPersonality(it) }, Modifier.fillMaxWidth(), label = { Text("Custom personality style") })
-                OutlinedTextField(prime, { prime = it; viewModel.setPrimeContacts(it) }, Modifier.fillMaxWidth(), label = { Text("Prime contacts (comma separated)") })
+            SectionLabel("PERSONALITY")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Personality.entries.forEach { option ->
+                        ChoiceRow(option.displayName, personality == option) { personality = option; viewModel.setPersonality(option) }
+                    }
+                }
             }
-        }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToggleRow("Hands-free mode", handsFree) { handsFree = it; viewModel.setHandsFree(it) }
-                ToggleRow("Wake word (Hey MYRA)", wakeWord) { wakeWord = it; viewModel.setWakeWord(it) }
-                ToggleRow("Continuous listening", continuous) { continuous = it; viewModel.setContinuous(it) }
-                ToggleRow("Floating overlay bubble", overlay) { overlay = it; viewModel.setOverlay(it) }
-                ToggleRow("Learning mode", learning) { learning = it; viewModel.setLearningMode(it) }
-                ToggleRow("Debug logs", debug) { debug = it; viewModel.setDebugLogs(it) }
+            SectionLabel("VOICE")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VoiceOption.entries.forEach { option ->
+                        ChoiceRow(option.voiceName, voice == option) { voice = option; viewModel.setVoice(option) }
+                    }
+                }
             }
+
+            SectionLabel("ABOUT YOU")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(userName, { userName = it; viewModel.setUserName(it) }, Modifier.fillMaxWidth(), label = { Text("Your name") }, shape = fieldShape)
+                    OutlinedTextField(userProfile, { userProfile = it; viewModel.setUserProfile(it) }, Modifier.fillMaxWidth(), label = { Text("About you (profile)") }, shape = fieldShape)
+                    OutlinedTextField(custom, { custom = it; viewModel.setCustomPersonality(it) }, Modifier.fillMaxWidth(), label = { Text("Custom personality style") }, shape = fieldShape)
+                    OutlinedTextField(prime, { prime = it; viewModel.setPrimeContacts(it) }, Modifier.fillMaxWidth(), label = { Text("Prime contacts (comma separated)") }, shape = fieldShape)
+                }
+            }
+
+            SectionLabel("PREFERENCES")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ToggleRow("Hands-free mode", handsFree) { handsFree = it; viewModel.setHandsFree(it) }
+                    ToggleRow("Wake word (Hey MYRA)", wakeWord) { wakeWord = it; viewModel.setWakeWord(it) }
+                    ToggleRow("Continuous listening", continuous) { continuous = it; viewModel.setContinuous(it) }
+                    ToggleRow("Floating overlay bubble", overlay) { overlay = it; viewModel.setOverlay(it) }
+                    ToggleRow("Learning mode", learning) { learning = it; viewModel.setLearningMode(it) }
+                    ToggleRow("Debug logs", debug) { debug = it; viewModel.setDebugLogs(it) }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "MYRA — Created by Creator Salman",
+                style = MaterialTheme.typography.bodySmall,
+                color = MyraTextFaint,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
 
 @Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MyraTextFaint,
+        modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+    )
+}
+
+@Composable
 private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) Color.White.copy(alpha = 0.09f) else Color.Transparent
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) MyraTextPrimary else MyraTextSecondary
+        )
         androidx.compose.material3.RadioButton(selected = selected, onClick = onClick)
     }
 }
@@ -137,11 +215,13 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

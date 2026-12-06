@@ -10,8 +10,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
-import com.myra.assistant.ui.theme.MyraPurple
-import com.myra.assistant.ui.theme.MyraRed
+import com.myra.assistant.ui.theme.MyraCyan
+import com.myra.assistant.ui.theme.MyraMagenta
+import com.myra.assistant.ui.theme.MyraViolet
 import kotlin.math.max
 
 /**
@@ -35,7 +36,7 @@ fun AudioWaveform(
 
     Canvas(modifier = modifier) {
         val gap = size.width / barCount
-        val brush = Brush.horizontalGradient(listOf(MyraRed, MyraPurple))
+        val brush = Brush.horizontalGradient(listOf(MyraViolet, MyraMagenta, MyraCyan))
         bars.forEachIndexed { index, value ->
             val barHeight = value * size.height
             val x = index * gap + gap / 2f

@@ -1,5 +1,8 @@
 package com.myra.assistant.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,17 +14,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,17 +41,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myra.assistant.data.model.ConnectionState
-import com.myra.assistant.util.UpdateChecker
 import com.myra.assistant.ui.components.AnimatedOrb
 import com.myra.assistant.ui.components.AudioWaveform
 import com.myra.assistant.ui.components.GlassCard
 import com.myra.assistant.ui.components.ParticleBackground
+import com.myra.assistant.ui.theme.AuroraBrush
+import com.myra.assistant.ui.theme.AuroraBrushVertical
+import com.myra.assistant.ui.theme.MyraMint
+import com.myra.assistant.ui.theme.MyraTextFaint
+import com.myra.assistant.ui.theme.MyraTextPrimary
 import com.myra.assistant.ui.theme.MyraTextSecondary
+import com.myra.assistant.util.UpdateChecker
 
 @Composable
 fun HomeScreen(
@@ -96,108 +113,233 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // ── Top bar ─────────────────────────────────────────────
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "MYRA", style = androidx.compose.material3.MaterialTheme.typography.displayLarge)
-                Row {
-                    IconButton(onClick = onOpenChat) {
-                        Icon(Icons.Filled.Chat, contentDescription = "Chat")
+                Column {
+                    Text(
+                        text = "MYRA",
+                        style = MaterialTheme.typography.headlineMedium.copy(brush = AuroraBrush)
+                    )
+                    Text(
+                        text = "AI ASSISTANT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MyraTextFaint
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassIconButton(onClick = onOpenChat) {
+                        Icon(Icons.Filled.Chat, contentDescription = "Chat", tint = MyraTextPrimary)
                     }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    GlassIconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MyraTextPrimary)
                     }
                 }
             }
 
+            Spacer(Modifier.height(18.dp))
+
+            // ── Greeting ────────────────────────────────────────────
             Text(
-                text = "Assalam-o-Alaikum! Main MYRA hun 👋",
-                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                text = "Assalam-o-Alaikum 👋",
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "Main MYRA hun — bolo, main sun rahi hun",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MyraTextSecondary,
                 textAlign = TextAlign.Center
             )
 
+            Spacer(Modifier.weight(1f))
+
+            // ── Orb ─────────────────────────────────────────────────
             AnimatedOrb(
                 amplitude = amplitude,
                 speaking = state == ConnectionState.SPEAKING,
-                modifier = Modifier.fillMaxWidth(0.7f).aspectRatio(1f)
+                modifier = Modifier.fillMaxWidth(0.66f).aspectRatio(1f)
             )
 
-            Text(
-                text = statusText(state),
-                color = MyraTextSecondary,
-                textAlign = TextAlign.Center
-            )
+            Spacer(Modifier.height(10.dp))
+
+            // ── Status pill ─────────────────────────────────────────
+            StatusPill(state = state)
+
+            Spacer(Modifier.height(14.dp))
 
             AudioWaveform(
                 amplitude = amplitude,
-                modifier = Modifier.fillMaxWidth().height(70.dp)
+                modifier = Modifier.fillMaxWidth(0.8f).height(46.dp)
             )
 
+            Spacer(Modifier.height(14.dp))
+
+            // ── Transcript ──────────────────────────────────────────
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     Text(
-                        text = if (input.isBlank()) "Listening..." else input,
-                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                        text = "YOU",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MyraTextFaint
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (input.isBlank()) "…" else input,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MyraTextSecondary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "MYRA",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MyraTextFaint
+                    )
                     Text(
                         text = when {
-                            lastError.isNotBlank() -> "\u26A0 " + lastError
+                            lastError.isNotBlank() -> "⚠ " + lastError
                             output.isBlank() -> "MYRA is ready."
                             else -> output
                         },
-                        style = androidx.compose.material3.MaterialTheme.typography.bodyLarge
+                        style = MaterialTheme.typography.bodyLarge
                     )
                 }
             }
 
+            Spacer(Modifier.weight(1f))
+
+            // ── Control dock ────────────────────────────────────────
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = viewModel::toggleMic) {
+                GlassIconButton(onClick = viewModel::toggleMic, size = 54) {
                     Icon(
                         if (micMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        contentDescription = "Toggle mic"
+                        contentDescription = "Toggle mic",
+                        tint = if (micMuted) MyraTextFaint else MyraTextPrimary
                     )
                 }
-                androidx.compose.material3.Button(
-                    onClick = viewModel::toggleSession,
-                    modifier = Modifier.height(56.dp)
+                // Main talk button — big aurora circle
+                Box(
+                    modifier = Modifier
+                        .size(78.dp)
+                        .shadow(18.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(AuroraBrushVertical)
+                        .clickable { viewModel.toggleSession() },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(if (active) "⏹ Stop" else "🎙 Start MYRA")
+                    Icon(
+                        if (active) Icons.Filled.Stop else Icons.Filled.Mic,
+                        contentDescription = if (active) "Stop" else "Start MYRA",
+                        tint = Color.White,
+                        modifier = Modifier.size(32.dp)
+                    )
                 }
-                IconButton(onClick = viewModel::togglePlayback) {
+                GlassIconButton(onClick = viewModel::togglePlayback, size = 54) {
                     Icon(
                         if (playbackMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                        contentDescription = "Toggle playback"
+                        contentDescription = "Toggle playback",
+                        tint = if (playbackMuted) MyraTextFaint else MyraTextPrimary
                     )
                 }
             }
 
-            androidx.compose.material3.OutlinedButton(
-                onClick = onOpenChat,
-                modifier = Modifier.fillMaxWidth().height(52.dp)
+            Spacer(Modifier.height(16.dp))
+
+            // ── Chat CTA ────────────────────────────────────────────
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .shadow(12.dp, RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(AuroraBrush)
+                    .clickable { onOpenChat() },
+                contentAlignment = Alignment.Center
             ) {
-                Text("💬 Chat with MYRA — likho ya photo bhejo")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Chat, contentDescription = null, tint = Color.White)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Chat with MYRA",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Likho ya photo bhejo",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
             }
         }
     }
 }
 
+@Composable
+private fun StatusPill(state: ConnectionState) {
+    val dotColor = when (state) {
+        ConnectionState.CONNECTED, ConnectionState.LISTENING -> MyraMint
+        ConnectionState.SPEAKING -> com.myra.assistant.ui.theme.MyraMagenta
+        ConnectionState.CONNECTING, ConnectionState.RECONNECTING ->
+            com.myra.assistant.ui.theme.MyraCyan
+        else -> MyraTextFaint
+    }
+    Surface(
+        color = Color.White.copy(alpha = 0.06f),
+        shape = RoundedCornerShape(50),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = statusText(state),
+                style = MaterialTheme.typography.bodySmall,
+                color = MyraTextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassIconButton(
+    onClick: () -> Unit,
+    size: Int = 46,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
 private fun statusText(state: ConnectionState): String = when (state) {
-    ConnectionState.IDLE -> "Tap Start to talk to MYRA"
-    ConnectionState.CONNECTING -> "Connecting..."
+    ConnectionState.IDLE -> "Tap the mic to talk to MYRA"
+    ConnectionState.CONNECTING -> "Connecting…"
     ConnectionState.CONNECTED -> "Connected"
-    ConnectionState.LISTENING -> "Listening..."
+    ConnectionState.LISTENING -> "Listening…"
     ConnectionState.SPEAKING -> "MYRA is speaking"
-    ConnectionState.RECONNECTING -> "Reconnecting..."
-    ConnectionState.ERROR -> "Something went wrong. Check your API key."
+    ConnectionState.RECONNECTING -> "Reconnecting…"
+    ConnectionState.ERROR -> "Something went wrong — check your API key"
 }
