@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -103,6 +104,32 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) pickedImage = uri }
+
+    // Direct camera: the photo is written to a cache file through
+    // FileProvider, then flows into the same preview + send path as a
+    // gallery pick. No CAMERA permission needed — the camera app itself
+    // takes the picture.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        if (success) pendingCameraUri?.let { pickedImage = it }
+        pendingCameraUri = null
+    }
+    fun launchCamera() {
+        try {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", file
+            )
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            // No camera app / provider issue — silently stay in chat.
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -197,6 +224,9 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
+            IconButton(onClick = { launchCamera() }) {
+                Icon(Icons.Filled.PhotoCamera, contentDescription = "Take photo")
+            }
             IconButton(onClick = {
                 photoPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)

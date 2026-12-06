@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Photos taken from the in-chat camera button land in the cache dir
+         first (then the app copies them into its private chat storage). -->
+    <cache-path name="camera" path="camera/" />
+    <files-path name="chat_images" path="chat_images/" />
+</paths>
