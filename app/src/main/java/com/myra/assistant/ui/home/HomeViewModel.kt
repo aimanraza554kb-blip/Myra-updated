@@ -68,6 +68,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * itself still runs over the microphone/Live session as before.)
      */
     private var awaitingAdminPassword = false
+    /** True when the password prompt came from "I am your creator". */
+    private var creatorLogin = false
 
     private fun sha256(text: String): String {
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
@@ -75,68 +77,114 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
+    private enum class FilterCommand { ON, OFF }
+
+    /**
+     * Understands short filtration commands in plain English:
+     * "filtration on" / "filtration off" (also "remove filtration",
+     * "filter off", and the older Roman-Urdu forms). Longer sentences
+     * are never treated as commands, so normal chat is not affected.
+     */
+    private fun parseFilterCommand(text: String): FilterCommand? {
+        val words = text.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .trim()
+            .split(Regex("\\s+"))
+        if (words.isEmpty() || words.size > 3) return null
+        if (words.none { it.startsWith("filtrat") || it.startsWith("filter") }) return null
+        val off = words.any { it in setOf("off", "remove", "hatao", "hata", "disable") }
+        val on = words.any { it in setOf("on", "lagao", "lgao", "lga", "add", "enable") }
+        return when {
+            off && !on -> FilterCommand.OFF
+            on && !off -> FilterCommand.ON
+            else -> null
+        }
+    }
+
+    /** "I am your creator" and close variants (short messages only). */
+    private fun isCreatorClaim(text: String): Boolean {
+        val words = text.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .trim()
+            .split(Regex("\\s+"))
+        if (words.isEmpty() || words.size > 6) return false
+        if (words.none { it == "creator" }) return false
+        return words.any { it in setOf("i", "im", "am", "main", "hoon", "hun") }
+    }
+
+    /** Shows the command the user typed, then MYRA's status reply. */
+    private fun filterReply(userText: String, reply: String) {
+        viewModelScope.launch {
+            conversation.add(ChatMessage.Role.USER, userText)
+            conversation.add(ChatMessage.Role.ASSISTANT, reply)
+        }
+    }
+
     fun sendChatText(text: String) {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return
-        val lower = trimmed.lowercase()
-        // Owner's admin gate: chat commands toggle the unfiltered mode.
-        // The password attempt is never saved and never sent to Google.
-        if (awaitingAdminPassword) {
+        val command = parseFilterCommand(trimmed)
+        val creatorClaim = isCreatorClaim(trimmed)
+
+        // Waiting for the admin password: whatever is typed next is the
+        // password attempt. It is never saved in the chat and never sent
+        // to Google. (Typing a filtration command instead cancels the wait.)
+        if (awaitingAdminPassword && command == null && !creatorClaim) {
             awaitingAdminPassword = false
+            val forCreator = creatorLogin
+            creatorLogin = false
             viewModelScope.launch {
-                val saved = settings.adminPasswordHash()
-                if (saved.isNotEmpty() && sha256(trimmed) == saved) {
+                if (sha256(trimmed) == settings.adminPasswordHash()) {
                     settings.setAdminMode(true)
                     conversation.add(
                         ChatMessage.Role.ASSISTANT,
-                        "Admin mode ON. Filtration minimum par hai \u2014 ab main seedha jawab dungi. Band karne ke liye 'filtration lagao' likho."
+                        if (forCreator) "Hello Salman, Creator mode is ON. Filtration is OFF."
+                        else "Correct password. Filtration is now OFF."
                     )
                 } else {
                     conversation.add(
                         ChatMessage.Role.ASSISTANT,
-                        "Ghalat password. Admin mode band hai."
+                        if (forCreator) "Wrong password. I can't verify you as my creator."
+                        else "Wrong password. Filtration stays ON. Type \"filtration off\" to try again."
                     )
                 }
             }
             return
         }
-        if (lower == "remove filtration" || lower == "remove filter" ||
-            lower == "filtration hatao" || lower == "admin mode"
-        ) {
-            viewModelScope.launch {
-                when {
-                    settings.adminPasswordHash().isEmpty() ->
-                        conversation.add(
-                            ChatMessage.Role.ASSISTANT,
-                            "Pehle Settings mein ja kar admin password set karo \u2014 us ke baghair filtration nahi hat sakti."
-                        )
-                    settings.adminMode() ->
-                        conversation.add(
-                            ChatMessage.Role.ASSISTANT,
-                            "Admin mode pehle se ON hai."
-                        )
-                    else -> {
-                        awaitingAdminPassword = true
-                        conversation.add(
-                            ChatMessage.Role.ASSISTANT,
-                            "Admin password likho:"
-                        )
-                    }
-                }
+        awaitingAdminPassword = false
+        creatorLogin = false
+
+        if (creatorClaim) {
+            if (settings.adminMode()) {
+                filterReply(trimmed, "Hello Salman, Creator mode is already ON.")
+            } else {
+                awaitingAdminPassword = true
+                creatorLogin = true
+                filterReply(trimmed, "Enter the admin password:")
             }
             return
         }
-        if (lower == "filtration lagao" || lower == "admin off" ||
-            lower == "filtration on"
-        ) {
-            viewModelScope.launch {
-                settings.setAdminMode(false)
-                conversation.add(
-                    ChatMessage.Role.ASSISTANT,
-                    "Admin mode OFF. Filtration wapas normal hai."
-                )
+
+        when (command) {
+            FilterCommand.OFF -> {
+                if (settings.adminMode()) {
+                    filterReply(trimmed, "Filtration is already OFF.")
+                } else {
+                    awaitingAdminPassword = true
+                    filterReply(trimmed, "Enter the admin password:")
+                }
+                return
             }
-            return
+            FilterCommand.ON -> {
+                if (settings.adminMode()) {
+                    settings.setAdminMode(false)
+                    filterReply(trimmed, "Filtration is now ON.")
+                } else {
+                    filterReply(trimmed, "Filtration is already ON.")
+                }
+                return
+            }
+            null -> Unit
         }
         viewModelScope.launch {
             conversation.add(ChatMessage.Role.USER, trimmed)
