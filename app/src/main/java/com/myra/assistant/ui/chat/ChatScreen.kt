@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AssistChip
@@ -112,6 +113,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     var pickedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var pickedDocs by remember { mutableStateOf<List<Pair<Uri, String>>>(emptyList()) }
     var showAttachSheet by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     // Only follow new messages when the user is already at the bottom —
@@ -263,6 +265,45 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         )
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable { confirmClear = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Clear chat",
+                        tint = MyraTextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (confirmClear) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmClear = false },
+                    title = { Text("Clear this chat?") },
+                    text = {
+                        Text("All messages in this chat will be deleted. MYRA's memory of you stays — clear that separately in Settings.")
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                viewModel.clearChat()
+                                confirmClear = false
+                            }
+                        ) { Text("Clear") }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = { confirmClear = false }
+                        ) { Text("Cancel") }
+                    }
+                )
             }
 
             Spacer(Modifier.height(6.dp))
