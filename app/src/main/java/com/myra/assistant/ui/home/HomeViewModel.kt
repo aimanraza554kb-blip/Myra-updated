@@ -67,16 +67,84 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * on the Live connection and always replies. (Voice conversation
      * itself still runs over the microphone/Live session as before.)
      */
+    private var awaitingAdminPassword = false
+
+    private fun sha256(text: String): String {
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
     fun sendChatText(text: String) {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return
+        val lower = trimmed.lowercase()
+        // Owner's admin gate: chat commands toggle the unfiltered mode.
+        // The password attempt is never saved and never sent to Google.
+        if (awaitingAdminPassword) {
+            awaitingAdminPassword = false
+            viewModelScope.launch {
+                val saved = settings.adminPasswordHash()
+                if (saved.isNotEmpty() && sha256(trimmed) == saved) {
+                    settings.setAdminMode(true)
+                    conversation.add(
+                        ChatMessage.Role.ASSISTANT,
+                        "Admin mode ON. Filtration minimum par hai \u2014 ab main seedha jawab dungi. Band karne ke liye 'filtration lagao' likho."
+                    )
+                } else {
+                    conversation.add(
+                        ChatMessage.Role.ASSISTANT,
+                        "Ghalat password. Admin mode band hai."
+                    )
+                }
+            }
+            return
+        }
+        if (lower == "remove filtration" || lower == "remove filter" ||
+            lower == "filtration hatao" || lower == "admin mode"
+        ) {
+            viewModelScope.launch {
+                when {
+                    settings.adminPasswordHash().isEmpty() ->
+                        conversation.add(
+                            ChatMessage.Role.ASSISTANT,
+                            "Pehle Settings mein ja kar admin password set karo \u2014 us ke baghair filtration nahi hat sakti."
+                        )
+                    settings.adminMode() ->
+                        conversation.add(
+                            ChatMessage.Role.ASSISTANT,
+                            "Admin mode pehle se ON hai."
+                        )
+                    else -> {
+                        awaitingAdminPassword = true
+                        conversation.add(
+                            ChatMessage.Role.ASSISTANT,
+                            "Admin password likho:"
+                        )
+                    }
+                }
+            }
+            return
+        }
+        if (lower == "filtration lagao" || lower == "admin off" ||
+            lower == "filtration on"
+        ) {
+            viewModelScope.launch {
+                settings.setAdminMode(false)
+                conversation.add(
+                    ChatMessage.Role.ASSISTANT,
+                    "Admin mode OFF. Filtration wapas normal hai."
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             conversation.add(ChatMessage.Role.USER, trimmed)
             _chatBusy.value = true
             try {
                 val history = conversation.recentForContext(11).dropLast(1)
                 when (val result = withContext(Dispatchers.IO) {
-                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history, settings.memory())
+                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history, settings.memory(), settings.adminMode())
                 }) {
                     is com.myra.assistant.gemini.RestResult.Ok -> {
                         conversation.add(ChatMessage.Role.ASSISTANT, result.text)
@@ -119,7 +187,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val history = conversation.recentForContext(11).dropLast(1)
                 when (val result = withContext(Dispatchers.IO) {
                     GeminiRestClient.askPhotos(
-                        settings.apiKey(), q, prepared.map { it.second }, history, settings.memory()
+                        settings.apiKey(), q, prepared.map { it.second }, history, settings.memory(), settings.adminMode()
                     )
                 }) {
                     is com.myra.assistant.gemini.RestResult.Ok -> {
@@ -187,7 +255,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         q
                     }
-                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history, settings.memory())
+                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history, settings.memory(), settings.adminMode())
                 }
                 when (result) {
                     is com.myra.assistant.gemini.RestResult.Ok -> {
