@@ -76,10 +76,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val history = conversation.recentForContext(11).dropLast(1)
                 when (val result = withContext(Dispatchers.IO) {
-                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history)
+                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history, settings.memory())
                 }) {
-                    is com.myra.assistant.gemini.RestResult.Ok ->
+                    is com.myra.assistant.gemini.RestResult.Ok -> {
                         conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                        refreshMemory()
+                    }
                     is com.myra.assistant.gemini.RestResult.Fail ->
                         conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
                 }
@@ -117,11 +119,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val history = conversation.recentForContext(11).dropLast(1)
                 when (val result = withContext(Dispatchers.IO) {
                     GeminiRestClient.askPhotos(
-                        settings.apiKey(), q, prepared.map { it.second }, history
+                        settings.apiKey(), q, prepared.map { it.second }, history, settings.memory()
                     )
                 }) {
-                    is com.myra.assistant.gemini.RestResult.Ok ->
+                    is com.myra.assistant.gemini.RestResult.Ok -> {
                         conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                        refreshMemory()
+                    }
                     is com.myra.assistant.gemini.RestResult.Fail ->
                         conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f ${result.reason}")
                 }
@@ -183,16 +187,41 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         q
                     }
-                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history)
+                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history, settings.memory())
                 }
                 when (result) {
-                    is com.myra.assistant.gemini.RestResult.Ok ->
+                    is com.myra.assistant.gemini.RestResult.Ok -> {
                         conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                        refreshMemory()
+                    }
                     is com.myra.assistant.gemini.RestResult.Fail ->
                         conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f ${result.reason}")
                 }
             } finally {
                 _chatBusy.value = false
+            }
+        }
+    }
+
+    /**
+     * Best-effort memory update after a reply: MYRA re-reads the recent
+     * chat and saves durable facts about the user, so new chats still
+     * remember him. Runs quietly in the background.
+     */
+    private fun refreshMemory() {
+        viewModelScope.launch {
+            try {
+                val chat = conversation.recentForContext(10)
+                val updated = withContext(Dispatchers.IO) {
+                    GeminiRestClient.updateMemory(
+                        settings.apiKey(), settings.memory(), chat
+                    )
+                }
+                if (updated != null && updated != settings.memory()) {
+                    settings.setMemory(updated)
+                }
+            } catch (e: Exception) {
+                // Memory is best-effort — never disturb the chat for it.
             }
         }
     }

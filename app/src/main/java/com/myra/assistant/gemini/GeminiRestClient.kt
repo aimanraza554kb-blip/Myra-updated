@@ -55,13 +55,14 @@ object GeminiRestClient {
         apiKey: String,
         question: String,
         jpegBase64: String? = null,
-        history: List<ChatMessage> = emptyList()
+        history: List<ChatMessage> = emptyList(),
+        memory: String = ""
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history)
+            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable) return fail
@@ -75,13 +76,14 @@ object GeminiRestClient {
         apiKey: String,
         question: String,
         imagesBase64: List<String>,
-        history: List<ChatMessage> = emptyList()
+        history: List<ChatMessage> = emptyList(),
+        memory: String = ""
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai \u2014 Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history)
+            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable) return fail
@@ -95,13 +97,14 @@ object GeminiRestClient {
         apiKey: String,
         question: String,
         docParts: List<Pair<String, String>>,
-        history: List<ChatMessage> = emptyList()
+        history: List<ChatMessage> = emptyList(),
+        memory: String = ""
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, docParts, history)
+            val result = askModel(key, model, question, docParts, history, memory)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable) return fail
@@ -110,12 +113,51 @@ object GeminiRestClient {
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
     }
 
+    /**
+     * Merge durable facts about the user from the recent chat into the
+     * saved memory. Returns the full updated memory, or null when there
+     * is nothing new worth saving.
+     */
+    fun updateMemory(
+        apiKey: String,
+        currentMemory: String,
+        chat: List<ChatMessage>
+    ): String? {
+        val key = apiKey.trim()
+        if (key.isBlank() || chat.isEmpty()) return null
+        val convo = chat.takeLast(8).joinToString("\n") { m ->
+            (if (m.role == ChatMessage.Role.USER) "User: " else "MYRA: ") +
+                m.text.take(500)
+        }
+        val prompt = "You maintain a memory file about the user for an assistant " +
+            "named MYRA.\n\nCurrent memory:\n" +
+            currentMemory.ifBlank { "(empty)" } +
+            "\n\nRecent conversation:\n" + convo +
+            "\n\nReturn the FULL updated memory as short plain lines, one fact " +
+            "per line, every line starting with '- '. Keep only durable facts " +
+            "about the user: name, family, work, studies, places, preferences, " +
+            "plans and important dates. Drop anything outdated or contradicted. " +
+            "Maximum 30 lines. If there is nothing new worth remembering, return " +
+            "the current memory unchanged. Return ONLY the memory lines."
+        for (model in CHAT_MODELS) {
+            val result = askModel(key, model, prompt, emptyList(), emptyList())
+            if (result is RestResult.Ok) {
+                val text = result.text.trim()
+                return if (text.startsWith("-")) text.take(6000) else null
+            }
+            val fail = result as RestResult.Fail
+            if (!fail.modelUnavailable) return null
+        }
+        return null
+    }
+
     private fun askModel(
         key: String,
         model: String,
         question: String,
         inlineParts: List<Pair<String, String>>,
-        history: List<ChatMessage>
+        history: List<ChatMessage>,
+        memory: String = ""
     ): RestResult {
         return try {
             val contents = JSONArray()
@@ -163,6 +205,15 @@ object GeminiRestClient {
             parts.put(JSONObject().put("text", pendingUserPrefix + question))
             contents.put(JSONObject().put("role", "user").put("parts", parts))
 
+            val memorySuffix = if (memory.isNotBlank()) {
+                "\n\nMemory: these are things you remember about this user from " +
+                    "earlier conversations. Use them naturally when they are " +
+                    "relevant, the way a friend who remembers would — never read " +
+                    "them back as a list unless the user asks:\n" + memory
+            } else {
+                ""
+            }
+
             val body = JSONObject()
                 .put("contents", contents)
                 .put(
@@ -185,13 +236,17 @@ object GeminiRestClient {
                                     "like a friend, and vary your wording every time. Reply in the same " +
                                     "language the user writes in (Urdu, Roman Urdu or English). Always " +
                                     "stay polite and respectful. Formatting: write in completely " +
-                                    "plain text, exactly like a clean ChatGPT answer — no Markdown " +
+                                    "plain text, exactly the way ChatGPT writes — no Markdown " +
                                     "symbols at all (no #, no *, no **, no backslashes) and no " +
-                                    "LaTeX or math notation (no $...$, no R_f). Use short lines; " +
-                                    "when listing steps, use simple numbering (1. 2. 3.) or plain " +
-                                    "sentences. Write formulas in plain symbols, like: Rf + Beta " +
-                                    "x (Rm - Rf) = 20.7%. Keep every answer easy to read on a " +
-                                    "phone chat screen."
+                                    "LaTeX or math notation (no $...$, no R_f). When you solve " +
+                                    "a problem or a math question, solve it step by step like " +
+                                    "ChatGPT: one step per line, a blank line between steps, " +
+                                    "every step short and clear, and the final answer on its " +
+                                    "own line at the end. Write formulas in plain symbols, " +
+                                    "like: Rf + Beta x (Rm - Rf) = 20.7%. For normal " +
+                                    "questions, keep the answer short, simple and direct, in " +
+                                    "easy words. Keep every answer easy to read on a phone " +
+                                    "chat screen." + memorySuffix
                             )
                         )
                     )

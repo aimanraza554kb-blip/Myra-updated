@@ -35,6 +35,10 @@ class SettingsRepository(private val prefs: SecurePreferences) {
     fun userProfile(): String = prefs.getString(Constants.KEY_USER_PROFILE, "")
     fun setUserProfile(value: String) = prefs.putString(Constants.KEY_USER_PROFILE, value)
 
+    /** Durable facts MYRA has learned about the user from chats. */
+    fun memory(): String = prefs.getString("chat_memory", "")
+    fun setMemory(value: String) = prefs.putString("chat_memory", value.take(6000))
+
     fun customPersonality(): String = prefs.getString("custom_personality", "")
     fun setCustomPersonality(value: String) = prefs.putString("custom_personality", value)
 

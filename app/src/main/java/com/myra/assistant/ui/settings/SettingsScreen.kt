@@ -162,6 +162,30 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 }
             }
 
+            SectionLabel("MEMORY")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    var memoryText by remember { mutableStateOf(viewModel.memory()) }
+                    Text(
+                        if (memoryText.isBlank()) {
+                            "MYRA has not remembered anything yet. As you chat, she saves important facts about you here, and remembers them in every new chat."
+                        } else {
+                            memoryText
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MyraTextSecondary
+                    )
+                    if (memoryText.isNotBlank()) {
+                        androidx.compose.material3.Button(
+                            onClick = { viewModel.clearMemory(); memoryText = "" },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Clear memory")
+                        }
+                    }
+                }
+            }
+
             SectionLabel("PREFERENCES")
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

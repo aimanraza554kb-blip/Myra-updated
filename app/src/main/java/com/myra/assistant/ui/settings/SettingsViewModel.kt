@@ -50,6 +50,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun userProfile() = settings.userProfile()
     fun setUserProfile(value: String) = settings.setUserProfile(value)
 
+    fun memory() = settings.memory()
+    fun clearMemory() = settings.setMemory("")
+
     fun customPersonality() = settings.customPersonality()
     fun setCustomPersonality(value: String) {
         settings.setCustomPersonality(value)
