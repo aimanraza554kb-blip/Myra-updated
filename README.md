@@ -50,3 +50,4 @@ real-time, streaming, human-like voice conversation.
   model.
 - Some phone actions (WiFi/Bluetooth toggling on Android 10+, global actions)
   require the Accessibility service or user confirmation by OS design.
+
