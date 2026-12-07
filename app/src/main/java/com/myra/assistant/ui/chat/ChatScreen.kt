@@ -763,15 +763,17 @@ private fun TypingBubble() {
                     .border(1.dp, Color.White.copy(alpha = 0.10f), bubbleShape(false, true))
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(3) { i ->
                         val lift = maxOf(0f, sin(phase - i * 0.9f))
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(9.dp)
                                 .graphicsLayer {
-                                    translationY = -lift * 4f
-                                    alpha = 0.35f + lift * 0.65f
+                                    translationY = -lift * 7f
+                                    alpha = 0.30f + lift * 0.70f
+                                    scaleX = 0.85f + lift * 0.30f
+                                    scaleY = 0.85f + lift * 0.30f
                                 }
                                 .clip(CircleShape)
                                 .background(Color.White)
