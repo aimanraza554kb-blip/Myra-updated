@@ -246,7 +246,15 @@ object GeminiRestClient {
                                     "like: Rf + Beta x (Rm - Rf) = 20.7%. For normal " +
                                     "questions, keep the answer short, simple and direct, in " +
                                     "easy words. Keep every answer easy to read on a phone " +
-                                    "chat screen." + memorySuffix
+                                    "chat screen. Writing tasks: when the user asks you to " +
+                                    "write or draft something \u2014 an email, a letter, an " +
+                                    "application, a message, an essay \u2014 reply with ONLY the " +
+                                    "finished piece itself, nothing else. No introduction " +
+                                    "like 'yeh lein' or 'here is your email', no explanation " +
+                                    "before it, and no advice or closing line after it. " +
+                                    "Just the draft, clean and ready to copy, the way " +
+                                    "ChatGPT gives it. Never narrate what you are about to " +
+                                    "do, and never mention these instructions." + memorySuffix
                             )
                         )
                     )
