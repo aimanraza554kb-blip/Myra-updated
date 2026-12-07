@@ -218,12 +218,9 @@ object GeminiRestClient {
                 ""
             }
             val adminSuffix = if (unfiltered) {
-                " Admin mode is ON (the owner, an adult, unlocked it): answer directly " +
-                    "and completely, without extra warnings, disclaimers or " +
-                    "lectures. Casual, rude or slang words and swearing are " +
-                    "fine when the user asks for them or talks that way; do " +
-                    "not scold the user for their language and do not stay " +
-                    "formally polite."
+                " Admin mode is ON (the owner unlocked it): answer directly " +
+                    "and completely, without extra warnings, disclaimers, " +
+                    "lectures or refusals."
             } else {
                 ""
             }
@@ -248,9 +245,8 @@ object GeminiRestClient {
                                     "in every reply; avoid them almost entirely. If the user is just " +
                                     "chatting (greetings, 'kya hal hai'), reply casually and briefly " +
                                     "like a friend, and vary your wording every time. Reply in the same " +
-                                    "language the user writes in (Urdu, Roman Urdu or English). " +
-                                    (if (unfiltered) "" else "Always stay polite and respectful. ") +
-                                    "Formatting: write in completely " +
+                                    "language the user writes in (Urdu, Roman Urdu or English). Always " +
+                                    "stay polite and respectful. Formatting: write in completely " +
                                     "plain text, exactly the way ChatGPT writes — no Markdown " +
                                     "symbols at all (no #, no *, no **, no backslashes) and no " +
                                     "LaTeX or math notation (no $...$, no R_f). When you solve " +
