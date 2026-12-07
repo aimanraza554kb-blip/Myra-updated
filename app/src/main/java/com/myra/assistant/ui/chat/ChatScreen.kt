@@ -742,7 +742,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     }
                 }
                 if (message.text.isNotBlank()) {
-                    Text(
+                    MarkdownText(
                         text = message.text,
                         color = Color.White,
                         style = MaterialTheme.typography.bodyLarge,

@@ -144,7 +144,12 @@ object GeminiRestClient {
                                     "chatting (greetings, 'kya hal hai'), reply casually and briefly " +
                                     "like a friend, and vary your wording every time. Reply in the same " +
                                     "language the user writes in (Urdu, Roman Urdu or English). Always " +
-                                    "stay polite and respectful."
+                                    "stay polite and respectful. Formatting: use only simple " +
+                                    "Markdown — **bold** for key points and final answers, short " +
+                                    "lines, simple lists. Never use LaTeX or math notation (no " +
+                                    "$...$, no \\times, no R_f) — write formulas in plain symbols, " +
+                                    "like: Rf + Beta x (Rm - Rf) = 20.7%. Keep every answer easy " +
+                                    "to read on a phone chat screen."
                             )
                         )
                     )
