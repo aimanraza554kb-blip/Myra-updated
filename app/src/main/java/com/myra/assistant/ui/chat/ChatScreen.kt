@@ -23,6 +23,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -49,8 +51,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AssistChip
@@ -104,8 +109,9 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     val active by viewModel.active.collectAsStateWithLifecycle()
     val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
-    var pickedImage by remember { mutableStateOf<Uri?>(null) }
-    var pickedDoc by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var pickedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var pickedDocs by remember { mutableStateOf<List<Pair<Uri, String>>>(emptyList()) }
+    var showAttachSheet by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     // Only follow new messages when the user is already at the bottom —
@@ -143,11 +149,11 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     }
 
     val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            pickedImage = uri
-            pickedDoc = null
+        ActivityResultContracts.PickMultipleVisualMedia(6)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            pickedImages = (pickedImages + uris).distinct().take(6)
+            pickedDocs = emptyList()
         }
     }
 
@@ -156,27 +162,30 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     // gallery pick. No CAMERA permission needed — the camera app itself
     // takes the picture.
     val context = androidx.compose.ui.platform.LocalContext.current
+    fun displayName(uri: Uri): String = try {
+        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+        }
+    } catch (e: Exception) {
+        null
+    } ?: "Document"
     val docPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            val name = try {
-                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
-                }
-            } catch (e: Exception) {
-                null
-            } ?: "Document"
-            pickedDoc = uri to name
-            pickedImage = null
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            pickedDocs = (pickedDocs + uris.map { it to displayName(it) }).take(5)
+            pickedImages = emptyList()
         }
     }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success) pendingCameraUri?.let { pickedImage = it }
+        if (success) pendingCameraUri?.let { uri ->
+            pickedImages = (pickedImages + uri).take(6)
+            pickedDocs = emptyList()
+        }
         pendingCameraUri = null
     }
     fun launchCamera() {
@@ -330,8 +339,8 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 }
             }
 
-            // ── Selected photo preview ──────────────────────────────
-            if (pickedImage != null) {
+            // ── Selected photos preview ─────────────────────────
+            if (pickedImages.isNotEmpty()) {
                 Surface(
                     color = Color.White.copy(alpha = 0.06f),
                     shape = RoundedCornerShape(18.dp),
@@ -340,27 +349,57 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                     ),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PickedImagePreview(uri = pickedImage)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Photo ready — type your question and send",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MyraTextSecondary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { pickedImage = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Remove photo")
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            pickedImages.forEach { uri ->
+                                Box {
+                                    PickedImagePreview(uri = uri)
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.65f))
+                                            .clickable {
+                                                pickedImages = pickedImages.filterNot { it == uri }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "Remove photo",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (pickedImages.size > 1) {
+                                    "${pickedImages.size} photos ready \u2014 type your question and send"
+                                } else {
+                                    "Photo ready \u2014 type your question and send"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MyraTextSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { pickedImages = emptyList() }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Remove all photos")
+                            }
                         }
                     }
                 }
             }
 
-            // ── Selected document preview ─────────────────────────
-            if (pickedDoc != null) {
+            // ── Selected documents preview ──────────────────────
+            if (pickedDocs.isNotEmpty()) {
                 Surface(
                     color = Color.White.copy(alpha = 0.06f),
                     shape = RoundedCornerShape(18.dp),
@@ -369,29 +408,46 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                     ),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Description,
-                            contentDescription = "Document",
-                            tint = MyraCyan,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            (pickedDoc?.second ?: "Document") +
-                                " — type your question and send",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MyraTextSecondary,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        IconButton(onClick = { pickedDoc = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Remove document")
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        pickedDocs.forEach { (uri, name) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Description,
+                                    contentDescription = "Document",
+                                    tint = MyraCyan,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MyraTextSecondary,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(
+                                    onClick = {
+                                        pickedDocs = pickedDocs.filterNot { it.first == uri }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Remove document",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
+                        Text(
+                            if (pickedDocs.size > 1) {
+                                "${pickedDocs.size} documents ready \u2014 type your question and send"
+                            } else {
+                                "Document ready \u2014 type your question and send"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MyraTextFaint
+                        )
                     }
                 }
             }
@@ -419,54 +475,14 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.08f))
                             .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                            .clickable { launchCamera() },
+                            .clickable { showAttachSheet = true },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Filled.PhotoCamera,
-                            contentDescription = "Take photo",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                            .clickable {
-                                photoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.AddPhotoAlternate,
-                            contentDescription = "Attach photo",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                            .clickable {
-                                docPicker.launch(arrayOf("application/pdf", "text/*"))
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.Description,
-                            contentDescription = "Attach document",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(21.dp)
+                            Icons.Filled.Add,
+                            contentDescription = "Attach",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                     Spacer(Modifier.width(4.dp))
@@ -476,8 +492,8 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         placeholder = {
                             Text(
-                                if (pickedDoc != null) "Ask about this document…"
-                                else if (pickedImage != null) "Ask about this photo…"
+                                if (pickedDocs.isNotEmpty()) "Ask about the documents…"
+                                else if (pickedImages.isNotEmpty()) "Ask about the photos…"
                                 else "Type a message…",
                                 color = MyraTextFaint
                             )
@@ -501,15 +517,13 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             .clip(CircleShape)
                             .background(AuroraBrushVertical)
                             .clickable {
-                                val doc = pickedDoc
-                                val img = pickedImage
-                                if (doc != null) {
-                                    viewModel.sendDocumentQuestion(doc.first, doc.second, draft)
-                                    pickedDoc = null
+                                if (pickedDocs.isNotEmpty()) {
+                                    viewModel.sendDocumentQuestion(pickedDocs, draft)
+                                    pickedDocs = emptyList()
                                     draft = ""
-                                } else if (img != null) {
-                                    viewModel.sendPhotoQuestion(img, draft)
-                                    pickedImage = null
+                                } else if (pickedImages.isNotEmpty()) {
+                                    viewModel.sendPhotoQuestion(pickedImages, draft)
+                                    pickedImages = emptyList()
                                     draft = ""
                                 } else if (draft.isNotBlank()) {
                                     viewModel.sendChatText(draft)
@@ -527,7 +541,90 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+
+            // ── Attach sheet (ChatGPT style) ──────────────────────
+            if (showAttachSheet) {
+                Dialog(
+                    onDismissRequest = { showAttachSheet = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() }
+                            ) { showAttachSheet = false },
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Surface(
+                            color = Color(0xFF1E1C26),
+                            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() }
+                                ) {}
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .navigationBarsPadding()
+                                    .padding(vertical = 14.dp)
+                            ) {
+                                AttachRow(Icons.Filled.PhotoCamera, "Take a photo") {
+                                    showAttachSheet = false
+                                    launchCamera()
+                                }
+                                AttachRow(Icons.Filled.AddPhotoAlternate, "Choose from gallery") {
+                                    showAttachSheet = false
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        )
+                                    )
+                                }
+                                AttachRow(Icons.Filled.Description, "Attach documents") {
+                                    showAttachSheet = false
+                                    docPicker.launch(arrayOf("application/pdf", "text/*"))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+@Composable
+private fun AttachRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.size(21.dp)
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -696,8 +793,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     val shape = bubbleShape(isUser, showTail)
     val bubbleContext = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    fun openDocument() {
-        val path = message.docPath ?: return
+    fun openDocument(path: String) {
         try {
             val file = File(path)
             val uri = androidx.core.content.FileProvider.getUriForFile(
@@ -734,23 +830,37 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     // Decode the photo up here so the bubble can hug the photo's width:
     // the caption then wraps inside the photo's width (WhatsApp style)
     // instead of stretching the bubble into a big empty frame.
-    val bitmap = remember(message.imagePath) {
-        message.imagePath?.let { path ->
+    val docPaths = remember(message.docPath) {
+        message.docPath?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+    val docNames = remember(message.docName) {
+        message.docName?.split("\n") ?: emptyList()
+    }
+    val bitmaps = remember(message.imagePath) {
+        message.imagePath?.split("\n")?.filter { it.isNotBlank() }?.mapNotNull { path ->
             try {
                 BitmapFactory.decodeFile(path)?.asImageBitmap()
             } catch (e: Exception) {
                 null
             }
-        }
+        } ?: emptyList()
     }
-    val photoSize: Pair<Float, Float>? = bitmap?.let { bmp ->
-        val aspect = bmp.width.toFloat() / bmp.height.toFloat()
-        if (aspect >= 262f / 340f) {
-            262f to (262f / aspect)
-        } else {
-            (340f * aspect) to 340f
+    val bitmap = bitmaps.firstOrNull()
+    val photoSize: Pair<Float, Float>? = if (bitmaps.size == 1) {
+        bitmap?.let { bmp ->
+            val aspect = bmp.width.toFloat() / bmp.height.toFloat()
+            if (aspect >= 262f / 340f) {
+                262f to (262f / aspect)
+            } else {
+                (340f * aspect) to 340f
+            }
         }
+    } else {
+        null
     }
+    val hasPhoto = bitmaps.isNotEmpty()
+    var fullIndex by remember { mutableStateOf<Int?>(null) }
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier.fillMaxWidth().graphicsLayer {
             alpha = enter
@@ -766,10 +876,10 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         Box(
             modifier = Modifier
                 .then(
-                    if (photoSize != null) {
-                        Modifier.width((photoSize.first + 8f).dp)
-                    } else {
-                        Modifier.widthIn(max = 320.dp)
+                    when {
+                        photoSize != null -> Modifier.width((photoSize.first + 8f).dp)
+                        bitmaps.size > 1 -> Modifier.width(296.dp)
+                        else -> Modifier.widthIn(max = 320.dp)
                     }
                 )
                 .then(
@@ -798,8 +908,8 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         ) {
             Column(
                 modifier = Modifier.padding(
-                    horizontal = if (photoSize != null) 4.dp else 14.dp,
-                    vertical = if (photoSize != null) 4.dp else 10.dp
+                    horizontal = if (hasPhoto) 4.dp else 14.dp,
+                    vertical = if (hasPhoto) 4.dp else 10.dp
                 )
             ) {
                 if (bitmap != null && photoSize != null) {
@@ -812,7 +922,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                                 Color.White.copy(alpha = 0.14f),
                                 RoundedCornerShape(16.dp)
                             )
-                            .clickable { showFull = true }
+                            .clickable { fullIndex = 0 }
                     ) {
                         Image(
                             bitmap = bitmap,
@@ -820,8 +930,6 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
-                        // Time rides on the photo itself (WhatsApp style),
-                        // in a small dark pill at the bottom-right corner.
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
@@ -840,26 +948,244 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    if (showFull) {
+                }
+                if (bitmaps.size > 1) {
+                    Box {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            bitmaps.chunked(2).forEach { rowBitmaps ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    rowBitmaps.forEach { bmp ->
+                                        val idx = bitmaps.indexOf(bmp)
+                                        Image(
+                                            bitmap = bmp,
+                                            contentDescription = "Attached photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(142.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .border(
+                                                    1.dp,
+                                                    Color.White.copy(alpha = 0.14f),
+                                                    RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable { fullIndex = idx }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .background(
+                                    Color.Black.copy(alpha = 0.5f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = time,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                                color = Color.White
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                fullIndex?.let { idx ->
+                    val fullBitmap = bitmaps.getOrNull(idx)
+                    if (fullBitmap != null) {
                         Dialog(
-                            onDismissRequest = { showFull = false },
+                            onDismissRequest = { fullIndex = null },
                             properties = DialogProperties(usePlatformDefaultWidth = false)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(Color.Black)
-                                    .clickable { showFull = false },
+                                    .clickable { fullIndex = null },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Image(
-                                    bitmap = bitmap,
+                                    bitmap = fullBitmap,
                                     contentDescription = "Photo, full screen",
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 IconButton(
-                                    onClick = { showFull = false },
+                                    onClick = { fullIndex = null },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(14.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Close",
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (docPaths.isNotEmpty()) {
+                    docPaths.forEachIndexed { i, path ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.Black.copy(alpha = 0.25f))
+                                .clickable { openDocument(path) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Description,
+                                contentDescription = "Document",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    docNames.getOrNull(i) ?: "Document",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "Tap to open",
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+                if (message.text.isNotBlank()) {
+                                clipboard.setText(
+                                    androidx.compose.ui.text.AnnotatedString(message.text)
+                                )
+                                android.widget.Toast.makeText(
+                                    bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    )
+                }
+        ) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = if (hasPhoto) 4.dp else 14.dp,
+                    vertical = if (hasPhoto) 4.dp else 10.dp
+                )
+            ) {
+                if (bitmap != null && photoSize != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(photoSize.first.dp, photoSize.second.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(
+                                1.dp,
+                                Color.White.copy(alpha = 0.14f),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .clickable { fullIndex = 0 }
+                    ) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = "Attached photo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .background(
+                                    Color.Black.copy(alpha = 0.5f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = time,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                                color = Color.White
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (bitmaps.size > 1) {
+                    Box {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            bitmaps.chunked(2).forEach { rowBitmaps ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    rowBitmaps.forEach { bmp ->
+                                        val idx = bitmaps.indexOf(bmp)
+                                        Image(
+                                            bitmap = bmp,
+                                            contentDescription = "Attached photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(142.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .border(
+                                                    1.dp,
+                                                    Color.White.copy(alpha = 0.14f),
+                                                    RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable { fullIndex = idx }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .background(
+                                    Color.Black.copy(alpha = 0.5f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = time,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                                color = Color.White
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                fullIndex?.let { idx ->
+                    val fullBitmap = bitmaps.getOrNull(idx)
+                    if (fullBitmap != null) {
+                        Dialog(
+                            onDismissRequest = { fullIndex = null },
+                            properties = DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black)
+                                    .clickable { fullIndex = null },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = fullBitmap,
+                                    contentDescription = "Photo, full screen",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                IconButton(
+                                    onClick = { fullIndex = null },
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(14.dp)
@@ -913,14 +1239,14 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         text = message.text,
                         color = Color.White,
                         style = MaterialTheme.typography.bodyLarge,
-                        modifier = if (photoSize != null) {
+                        modifier = if (hasPhoto) {
                             Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         } else {
                             Modifier
                         }
                     )
                 }
-                if (photoSize == null) {
+                if (!hasPhoto) {
                     Text(
                         text = time,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
@@ -930,5 +1256,52 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                 }
             }
         }
+    }
+    if (!isUser && message.text.isNotBlank()) {
+        Row(
+            modifier = Modifier.padding(start = 34.dp, top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = {
+                    clipboard.setText(
+                        androidx.compose.ui.text.AnnotatedString(message.text)
+                    )
+                    android.widget.Toast.makeText(
+                        bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    Icons.Filled.ContentCopy,
+                    contentDescription = "Copy",
+                    tint = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            IconButton(
+                onClick = {
+                    val shareIntent = android.content.Intent(
+                        android.content.Intent.ACTION_SEND
+                    ).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, message.text)
+                    }
+                    bubbleContext.startActivity(
+                        android.content.Intent.createChooser(shareIntent, "Share")
+                    )
+                },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = "Share",
+                    tint = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
     }
 }

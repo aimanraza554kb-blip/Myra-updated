@@ -61,7 +61,7 @@ object GeminiRestClient {
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, jpegBase64, history)
+            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable) return fail
@@ -70,19 +70,38 @@ object GeminiRestClient {
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
     }
 
-    /** Ask Gemini about an attached document (base64 inline data). */
+    /** Ask Gemini about several attached photos at once. */
+    fun askPhotos(
+        apiKey: String,
+        question: String,
+        imagesBase64: List<String>,
+        history: List<ChatMessage> = emptyList()
+    ): RestResult {
+        val key = apiKey.trim()
+        if (key.isBlank()) return RestResult.Fail("API key khali hai \u2014 Settings mein pehle Gemini API key daalo.")
+        var lastFail: RestResult.Fail? = null
+        for (model in CHAT_MODELS) {
+            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history)
+            if (result is RestResult.Ok) return result
+            val fail = result as RestResult.Fail
+            if (!fail.modelUnavailable) return fail
+            lastFail = fail
+        }
+        return lastFail ?: RestResult.Fail("No chat model is available right now.")
+    }
+
+    /** Ask Gemini about attached documents (base64 inline data parts). */
     fun askDocument(
         apiKey: String,
         question: String,
-        docBase64: String,
-        mimeType: String,
+        docParts: List<Pair<String, String>>,
         history: List<ChatMessage> = emptyList()
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, docBase64, history, mimeType)
+            val result = askModel(key, model, question, docParts, history)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable) return fail
@@ -95,9 +114,8 @@ object GeminiRestClient {
         key: String,
         model: String,
         question: String,
-        jpegBase64: String?,
-        history: List<ChatMessage>,
-        inlineMime: String = "image/jpeg"
+        inlineParts: List<Pair<String, String>>,
+        history: List<ChatMessage>
     ): RestResult {
         return try {
             val contents = JSONArray()
@@ -134,11 +152,11 @@ object GeminiRestClient {
             }
 
             val parts = JSONArray()
-            if (jpegBase64 != null) {
+            for ((mime, data) in inlineParts) {
                 parts.put(
                     JSONObject().put(
                         "inlineData",
-                        JSONObject().put("mimeType", inlineMime).put("data", jpegBase64)
+                        JSONObject().put("mimeType", mime).put("data", data)
                     )
                 )
             }

@@ -94,27 +94,36 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * saved into the app's private storage (so it stays in the chat
      * history) and asked about through the vision-capable REST model.
      */
-    fun sendPhotoQuestion(imageUri: Uri, question: String) {
+    fun sendPhotoQuestion(imageUris: List<Uri>, question: String) {
         val context = getApplication<Application>()
-        val q = question.trim().ifBlank { "Tell me about this photo — what's in it?" }
+        val q = question.trim().ifBlank {
+            if (imageUris.size > 1) "Tell me about these photos \u2014 what's in them?"
+            else "Tell me about this photo \u2014 what's in it?"
+        }
         viewModelScope.launch {
-            val prepared = withContext(Dispatchers.IO) { prepareImage(context, imageUri) }
-            if (prepared == null) {
-                conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ Couldn't open the photo. Please try again.")
+            val prepared = withContext(Dispatchers.IO) {
+                imageUris.take(6).mapNotNull { prepareImage(context, it) }
+            }
+            if (prepared.isEmpty()) {
+                conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f Couldn't open the photo. Please try again.")
                 return@launch
             }
-            val (path, base64) = prepared
-            conversation.add(ChatMessage.Role.USER, q, imagePath = path)
+            conversation.add(
+                ChatMessage.Role.USER, q,
+                imagePath = prepared.joinToString("\n") { it.first }
+            )
             _chatBusy.value = true
             try {
                 val history = conversation.recentForContext(11).dropLast(1)
                 when (val result = withContext(Dispatchers.IO) {
-                    GeminiRestClient.ask(settings.apiKey(), q, base64, history)
+                    GeminiRestClient.askPhotos(
+                        settings.apiKey(), q, prepared.map { it.second }, history
+                    )
                 }) {
                     is com.myra.assistant.gemini.RestResult.Ok ->
                         conversation.add(ChatMessage.Role.ASSISTANT, result.text)
                     is com.myra.assistant.gemini.RestResult.Fail ->
-                        conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+                        conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f ${result.reason}")
                 }
             } finally {
                 _chatBusy.value = false
@@ -122,48 +131,65 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun sendDocumentQuestion(docUri: Uri, docName: String, question: String) {
+    fun sendDocumentQuestion(docs: List<Pair<Uri, String>>, question: String) {
         val context = getApplication<Application>()
-        val q = question.trim().ifBlank { "Tell me about this document — what's in it?" }
+        val q = question.trim().ifBlank {
+            if (docs.size > 1) "Tell me about these documents \u2014 what's in them?"
+            else "Tell me about this document \u2014 what's in it?"
+        }
         viewModelScope.launch {
-            val prepared = try {
-                withContext(Dispatchers.IO) { prepareDocument(context, docUri, docName) }
-            } catch (e: IllegalArgumentException) {
-                val msg = when (e.message) {
-                    "too_big" -> "⚠️ That file is too big — documents up to about 12 MB work."
-                    else -> "⚠️ This file type isn't supported yet — PDF and text files (.txt, .md, .csv) work."
+            val prepared = mutableListOf<Triple<PreparedDoc, String, String>>()
+            var firstError: String? = null
+            for ((uri, name) in docs.take(5)) {
+                try {
+                    val p = withContext(Dispatchers.IO) { prepareDocument(context, uri, name) }
+                    if (p != null) {
+                        prepared.add(Triple(p, name, p.path))
+                    } else if (firstError == null) {
+                        firstError = "read"
+                    }
+                } catch (e: IllegalArgumentException) {
+                    if (firstError == null) firstError = e.message
+                }
+            }
+            if (prepared.isEmpty()) {
+                val msg = when (firstError) {
+                    "too_big" -> "\u26a0\ufe0f That file is too big \u2014 documents up to about 12 MB work."
+                    "unsupported" -> "\u26a0\ufe0f This file type isn't supported yet \u2014 PDF and text files (.txt, .md, .csv) work."
+                    else -> "\u26a0\ufe0f Couldn't read that document. Please try again."
                 }
                 conversation.add(ChatMessage.Role.ASSISTANT, msg)
                 return@launch
             }
-            if (prepared == null) {
-                conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ Couldn't read that document. Please try again.")
-                return@launch
-            }
             conversation.add(
                 ChatMessage.Role.USER, q,
-                docPath = prepared.path, docName = docName
+                docPath = prepared.joinToString("\n") { it.third },
+                docName = prepared.joinToString("\n") { it.second }
             )
             _chatBusy.value = true
             try {
                 val history = conversation.recentForContext(11).dropLast(1)
                 val result = withContext(Dispatchers.IO) {
-                    if (prepared.pdfBase64 != null) {
-                        GeminiRestClient.askDocument(
-                            settings.apiKey(), q, prepared.pdfBase64,
-                            "application/pdf", history
-                        )
-                    } else {
-                        val full = "Here is a document named \"$docName\":\n\n" +
-                            prepared.text + "\n\nQuestion: " + q
-                        GeminiRestClient.ask(settings.apiKey(), full, null, history)
+                    val pdfParts = prepared.mapNotNull { (p, _, _) ->
+                        p.pdfBase64?.let { "application/pdf" to it }
                     }
+                    val textSections = prepared.mapNotNull { (p, name, _) ->
+                        p.text?.let { "Document \"$name\":\n$it" }
+                    }
+                    val full = if (textSections.isNotEmpty()) {
+                        "Here are documents:\n\n" +
+                            textSections.joinToString("\n\n").take(60000) +
+                            "\n\nQuestion: " + q
+                    } else {
+                        q
+                    }
+                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history)
                 }
                 when (result) {
                     is com.myra.assistant.gemini.RestResult.Ok ->
                         conversation.add(ChatMessage.Role.ASSISTANT, result.text)
                     is com.myra.assistant.gemini.RestResult.Fail ->
-                        conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+                        conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f ${result.reason}")
                 }
             } finally {
                 _chatBusy.value = false
@@ -195,7 +221,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             val dir = File(context.filesDir, "chat_docs").apply { mkdirs() }
             val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val file = File(dir, "${System.currentTimeMillis()}_$safeName")
+            val file = File(dir, "${System.currentTimeMillis()}_${(0..999999).random()}_$safeName")
             file.writeBytes(bytes)
             if (isPdf) {
                 PreparedDoc(
@@ -234,7 +260,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             } else original
 
             val dir = File(context.filesDir, "chat_images").apply { mkdirs() }
-            val file = File(dir, "img_${System.currentTimeMillis()}.jpg")
+            val file = File(dir, "img_${System.currentTimeMillis()}_${(0..999999).random()}.jpg")
             FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out) }
 
             val bytes = ByteArrayOutputStream()
