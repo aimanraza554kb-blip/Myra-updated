@@ -122,6 +122,100 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun sendDocumentQuestion(docUri: Uri, docName: String, question: String) {
+        val context = getApplication<Application>()
+        val q = question.trim().ifBlank { "Tell me about this document — what's in it?" }
+        viewModelScope.launch {
+            val prepared = try {
+                withContext(Dispatchers.IO) { prepareDocument(context, docUri, docName) }
+            } catch (e: IllegalArgumentException) {
+                val msg = when (e.message) {
+                    "too_big" -> "⚠️ That file is too big — documents up to about 12 MB work."
+                    else -> "⚠️ This file type isn't supported yet — PDF and text files (.txt, .md, .csv) work."
+                }
+                conversation.add(ChatMessage.Role.ASSISTANT, msg)
+                return@launch
+            }
+            if (prepared == null) {
+                conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ Couldn't read that document. Please try again.")
+                return@launch
+            }
+            conversation.add(
+                ChatMessage.Role.USER, q,
+                docPath = prepared.path, docName = docName
+            )
+            _chatBusy.value = true
+            try {
+                val history = conversation.recentForContext(11).dropLast(1)
+                val result = withContext(Dispatchers.IO) {
+                    if (prepared.pdfBase64 != null) {
+                        GeminiRestClient.askDocument(
+                            settings.apiKey(), q, prepared.pdfBase64,
+                            "application/pdf", history
+                        )
+                    } else {
+                        val full = "Here is a document named \"$docName\":\n\n" +
+                            prepared.text + "\n\nQuestion: " + q
+                        GeminiRestClient.ask(settings.apiKey(), full, null, history)
+                    }
+                }
+                when (result) {
+                    is com.myra.assistant.gemini.RestResult.Ok ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                    is com.myra.assistant.gemini.RestResult.Fail ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+                }
+            } finally {
+                _chatBusy.value = false
+            }
+        }
+    }
+
+    private data class PreparedDoc(
+        val path: String,
+        val pdfBase64: String?,
+        val text: String?
+    )
+
+    /** Copy the picked document into app storage; PDFs go to Gemini as
+     *  inline data, text files are read and embedded in the prompt. */
+    private fun prepareDocument(context: Application, uri: Uri, name: String): PreparedDoc? {
+        val mime = context.contentResolver.getType(uri)
+        val lower = name.lowercase()
+        val isPdf = mime == "application/pdf" || lower.endsWith(".pdf")
+        val isText = mime?.startsWith("text/") == true ||
+            lower.endsWith(".txt") || lower.endsWith(".md") ||
+            lower.endsWith(".csv") || lower.endsWith(".json")
+        if (!isPdf && !isText) throw IllegalArgumentException("unsupported")
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return null
+            if (isPdf && bytes.size > 12 * 1024 * 1024) {
+                throw IllegalArgumentException("too_big")
+            }
+            val dir = File(context.filesDir, "chat_docs").apply { mkdirs() }
+            val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val file = File(dir, "${System.currentTimeMillis()}_$safeName")
+            file.writeBytes(bytes)
+            if (isPdf) {
+                PreparedDoc(
+                    file.absolutePath,
+                    Base64.encodeToString(bytes, Base64.NO_WRAP),
+                    null
+                )
+            } else {
+                PreparedDoc(
+                    file.absolutePath, null,
+                    String(bytes, Charsets.UTF_8).take(60000)
+                )
+            }
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Downscale to max 1024px, save as JPEG, return (file path, base64). */
     private fun prepareImage(context: Application, uri: Uri): Pair<String, String>? {
         return try {

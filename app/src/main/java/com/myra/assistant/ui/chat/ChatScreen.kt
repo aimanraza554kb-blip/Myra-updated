@@ -16,11 +16,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import kotlin.math.PI
 import kotlin.math.sin
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
@@ -100,6 +104,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
     var pickedImage by remember { mutableStateOf<Uri?>(null) }
+    var pickedDoc by remember { mutableStateOf<Pair<Uri, String>?>(null) }
 
     val listState = rememberLazyListState()
     // Only follow new messages when the user is already at the bottom —
@@ -138,13 +143,34 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
 
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) pickedImage = uri }
+    ) { uri ->
+        if (uri != null) {
+            pickedImage = uri
+            pickedDoc = null
+        }
+    }
 
     // Direct camera: the photo is written to a cache file through
     // FileProvider, then flows into the same preview + send path as a
     // gallery pick. No CAMERA permission needed — the camera app itself
     // takes the picture.
     val context = androidx.compose.ui.platform.LocalContext.current
+    val docPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val name = try {
+                context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+                }
+            } catch (e: Exception) {
+                null
+            } ?: "Document"
+            pickedDoc = uri to name
+            pickedImage = null
+        }
+    }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
@@ -332,6 +358,43 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 }
             }
 
+            // ── Selected document preview ─────────────────────────
+            if (pickedDoc != null) {
+                Surface(
+                    color = Color.White.copy(alpha = 0.06f),
+                    shape = RoundedCornerShape(18.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp, Color.White.copy(alpha = 0.12f)
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Description,
+                            contentDescription = "Document",
+                            tint = MyraCyan,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            (pickedDoc?.second ?: "Document") +
+                                " — type your question and send",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MyraTextSecondary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(onClick = { pickedDoc = null }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Remove document")
+                        }
+                    }
+                }
+            }
+
             // ── Input bar (glass pill) ──────────────────────────────
             Surface(
                 color = Color.White.copy(alpha = 0.06f),
@@ -386,6 +449,25 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             modifier = Modifier.size(21.dp)
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .clickable {
+                                docPicker.launch(arrayOf("application/pdf", "text/*"))
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Description,
+                            contentDescription = "Attach document",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
                     TextField(
                         value = draft,
@@ -393,7 +475,9 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         placeholder = {
                             Text(
-                                if (pickedImage != null) "Ask about this photo…" else "Type a message…",
+                                if (pickedDoc != null) "Ask about this document…"
+                                else if (pickedImage != null) "Ask about this photo…"
+                                else "Type a message…",
                                 color = MyraTextFaint
                             )
                         },
@@ -416,8 +500,13 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             .clip(CircleShape)
                             .background(AuroraBrushVertical)
                             .clickable {
+                                val doc = pickedDoc
                                 val img = pickedImage
-                                if (img != null) {
+                                if (doc != null) {
+                                    viewModel.sendDocumentQuestion(doc.first, doc.second, draft)
+                                    pickedDoc = null
+                                    draft = ""
+                                } else if (img != null) {
                                     viewModel.sendPhotoQuestion(img, draft)
                                     pickedImage = null
                                     draft = ""
@@ -604,6 +693,35 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     }
     var showFull by remember { mutableStateOf(false) }
     val shape = bubbleShape(isUser, showTail)
+    val bubbleContext = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    fun openDocument() {
+        val path = message.docPath ?: return
+        try {
+            val file = File(path)
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                bubbleContext, "${bubbleContext.packageName}.fileprovider", file
+            )
+            val mime = when (file.extension.lowercase()) {
+                "pdf" -> "application/pdf"
+                "txt", "md" -> "text/plain"
+                "csv" -> "text/csv"
+                "json" -> "application/json"
+                else -> "*/*"
+            }
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            bubbleContext.startActivity(
+                android.content.Intent.createChooser(intent, "Open document")
+            )
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(
+                bubbleContext, "Couldn't open the document", android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
     // Soft entrance: each bubble fades and rises into place.
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
@@ -660,6 +778,21 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     } else {
                         Modifier.background(Color.White.copy(alpha = 0.07f), shape)
                             .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+                    }
+                )
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = {
+                        if (message.text.isNotBlank()) {
+                            clipboard.setText(
+                                androidx.compose.ui.text.AnnotatedString(message.text)
+                            )
+                            android.widget.Toast.makeText(
+                                bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 )
         ) {
@@ -740,6 +873,40 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             }
                         }
                     }
+                }
+                if (message.docPath != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black.copy(alpha = 0.25f))
+                            .clickable { openDocument() }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Description,
+                            contentDescription = "Document",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                message.docName ?: "Document",
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "Tap to open",
+                                color = Color.White.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
                 }
                 if (message.text.isNotBlank()) {
                     MarkdownText(

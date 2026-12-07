@@ -7,7 +7,10 @@ data class ChatMessage(
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
     /** Local file path of an attached photo, when the message carries one. */
-    val imagePath: String? = null
+    val imagePath: String? = null,
+    /** Local file path + display name of an attached document, if any. */
+    val docPath: String? = null,
+    val docName: String? = null
 ) {
     enum class Role { USER, ASSISTANT }
 }

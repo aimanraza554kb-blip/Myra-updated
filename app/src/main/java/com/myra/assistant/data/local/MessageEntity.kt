@@ -10,5 +10,8 @@ data class MessageEntity(
     val text: String,
     val timestamp: Long,
     /** Local file path of an attached photo, if any. */
-    val imagePath: String? = null
+    val imagePath: String? = null,
+    /** Local file path + display name of an attached document, if any. */
+    val docPath: String? = null,
+    val docName: String? = null
 )
