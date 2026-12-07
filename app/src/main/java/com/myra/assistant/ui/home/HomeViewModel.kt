@@ -271,6 +271,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Delete every chat message (MYRA's memory of the user is kept). */
+    fun clearChat() {
+        viewModelScope.launch { conversation.clear() }
+    }
+
     /**
      * Best-effort memory update after a reply: MYRA re-reads the recent
      * chat and saves durable facts about the user, so new chats still

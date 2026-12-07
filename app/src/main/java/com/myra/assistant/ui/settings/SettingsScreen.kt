@@ -246,6 +246,24 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 }
             }
 
+            SectionLabel("CHAT")
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    var chatCleared by remember { mutableStateOf(false) }
+                    Text(
+                        "Delete all chat messages. MYRA's memory about you is kept \u2014 clear that from the MEMORY section above.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MyraTextSecondary
+                    )
+                    androidx.compose.material3.Button(
+                        onClick = { viewModel.clearChat(); chatCleared = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (chatCleared) "Chat cleared" else "Clear chat")
+                    }
+                }
+            }
+
             SectionLabel("APP UPDATE")
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 val ctx = LocalContext.current

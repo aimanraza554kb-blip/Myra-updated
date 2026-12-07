@@ -2,6 +2,7 @@ package com.myra.assistant.ui.settings
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.myra.assistant.data.ServiceLocator
 import com.myra.assistant.data.model.GeminiModel
 import com.myra.assistant.service.MyraForegroundService
@@ -56,6 +57,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun adminPasswordSet() = settings.adminPasswordHash().isNotEmpty()
     fun adminMode() = settings.adminMode()
     fun clearAdminMode() = settings.setAdminMode(false)
+
+    fun clearChat() {
+        viewModelScope.launch {
+            com.myra.assistant.data.ServiceLocator.conversationRepository.clear()
+        }
+    }
     fun setAdminPassword(plain: String) {
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
             .digest(plain.toByteArray(Charsets.UTF_8))
