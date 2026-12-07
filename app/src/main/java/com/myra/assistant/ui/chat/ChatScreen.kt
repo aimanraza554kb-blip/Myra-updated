@@ -804,20 +804,21 @@ private fun TypingBubble() {
                     .border(1.dp, Color.White.copy(alpha = 0.10f), bubbleShape(false, true))
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val dotColors = listOf(
+                    Color(0xFF8B5CF6), Color(0xFFD946EF), Color(0xFF22D3EE)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     repeat(3) { i ->
-                        val lift = maxOf(0f, sin(phase - i * 0.9f))
+                        val lift = (sin(phase - i * 0.55f) + 1f) / 2f
                         Box(
                             modifier = Modifier
-                                .size(9.dp)
-                                .graphicsLayer {
-                                    translationY = -lift * 7f
-                                    alpha = 0.30f + lift * 0.70f
-                                    scaleX = 0.85f + lift * 0.30f
-                                    scaleY = 0.85f + lift * 0.30f
-                                }
+                                .size(8.dp)
+                                .graphicsLayer { translationY = -lift * 5f }
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(dotColors[i])
                         )
                     }
                 }
