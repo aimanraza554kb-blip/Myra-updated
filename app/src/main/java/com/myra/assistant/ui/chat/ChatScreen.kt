@@ -22,7 +22,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -780,21 +781,20 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
                     }
                 )
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                    onLongClick = {
-                        if (message.text.isNotBlank()) {
-                            clipboard.setText(
-                                androidx.compose.ui.text.AnnotatedString(message.text)
-                            )
-                            android.widget.Toast.makeText(
-                                bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
-                            ).show()
+                .pointerInput(message.id) {
+                    detectTapGestures(
+                        onLongPress = {
+                            if (message.text.isNotBlank()) {
+                                clipboard.setText(
+                                    androidx.compose.ui.text.AnnotatedString(message.text)
+                                )
+                                android.widget.Toast.makeText(
+                                    bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
-                    }
-                )
+                    )
+                }
         ) {
             Column(
                 modifier = Modifier.padding(
