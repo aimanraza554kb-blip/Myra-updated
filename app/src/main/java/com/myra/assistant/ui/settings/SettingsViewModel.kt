@@ -3,6 +3,7 @@ package com.myra.assistant.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import com.myra.assistant.data.ServiceLocator
 import com.myra.assistant.data.model.GeminiModel
 import com.myra.assistant.service.MyraForegroundService
