@@ -789,7 +789,6 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     val time = remember(message.timestamp) {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp))
     }
-    var showFull by remember { mutableStateOf(false) }
     val shape = bubbleShape(isUser, showTail)
     val bubbleContext = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -827,15 +826,14 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         animationSpec = tween(260),
         label = "bubbleIn"
     )
-    // Decode the photo up here so the bubble can hug the photo's width:
-    // the caption then wraps inside the photo's width (WhatsApp style)
-    // instead of stretching the bubble into a big empty frame.
     val docPaths = remember(message.docPath) {
         message.docPath?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
     }
     val docNames = remember(message.docName) {
         message.docName?.split("\n") ?: emptyList()
     }
+    // Decode the photos up here so the bubble can hug a single photo's
+    // width (WhatsApp style); several photos render as an album grid.
     val bitmaps = remember(message.imagePath) {
         message.imagePath?.split("\n")?.filter { it.isNotBlank() }?.mapNotNull { path ->
             try {
@@ -860,448 +858,272 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     }
     val hasPhoto = bitmaps.isNotEmpty()
     var fullIndex by remember { mutableStateOf<Int?>(null) }
-    Column(modifier = Modifier.fillMaxWidth()) {
-    Row(
-        modifier = Modifier.fillMaxWidth().graphicsLayer {
-            alpha = enter
-            translationY = (1f - enter) * 26f
-        },
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Bottom
-    ) {
-        if (!isUser) {
-            if (showTail) MiniAvatar() else Spacer(Modifier.width(26.dp))
-            Spacer(Modifier.width(8.dp))
-        }
+
+    @Composable
+    fun TimePill() {
         Box(
             modifier = Modifier
-                .then(
-                    when {
-                        photoSize != null -> Modifier.width((photoSize.first + 8f).dp)
-                        bitmaps.size > 1 -> Modifier.width(296.dp)
-                        else -> Modifier.widthIn(max = 320.dp)
-                    }
-                )
-                .then(
-                    if (isUser) {
-                        Modifier.shadow(6.dp, shape)
-                            .background(AuroraBrushVertical, shape)
-                    } else {
-                        Modifier.background(Color.White.copy(alpha = 0.07f), shape)
-                            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
-                    }
-                )
-                .pointerInput(message.id) {
-                    detectTapGestures(
-                        onLongPress = {
-                            if (message.text.isNotBlank()) {
-                                clipboard.setText(
-                                    androidx.compose.ui.text.AnnotatedString(message.text)
-                                )
-                                android.widget.Toast.makeText(
-                                    bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                .padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = time,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                color = Color.White
+            )
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().graphicsLayer {
+                alpha = enter
+                translationY = (1f - enter) * 26f
+            },
+            horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            if (!isUser) {
+                if (showTail) MiniAvatar() else Spacer(Modifier.width(26.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .then(
+                        when {
+                            photoSize != null -> Modifier.width((photoSize.first + 8f).dp)
+                            bitmaps.size > 1 -> Modifier.width(296.dp)
+                            else -> Modifier.widthIn(max = 320.dp)
                         }
                     )
-                }
-        ) {
-            Column(
-                modifier = Modifier.padding(
-                    horizontal = if (hasPhoto) 4.dp else 14.dp,
-                    vertical = if (hasPhoto) 4.dp else 10.dp
-                )
-            ) {
-                if (bitmap != null && photoSize != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(photoSize.first.dp, photoSize.second.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .border(
-                                1.dp,
-                                Color.White.copy(alpha = 0.14f),
-                                RoundedCornerShape(16.dp)
-                            )
-                            .clickable { fullIndex = 0 }
-                    ) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = "Attached photo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
+                    .then(
+                        if (isUser) {
+                            Modifier.shadow(6.dp, shape)
+                                .background(AuroraBrushVertical, shape)
+                        } else {
+                            Modifier.background(Color.White.copy(alpha = 0.07f), shape)
+                                .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+                        }
+                    )
+                    .pointerInput(message.id) {
+                        detectTapGestures(
+                            onLongPress = {
+                                if (message.text.isNotBlank()) {
+                                    clipboard.setText(
+                                        androidx.compose.ui.text.AnnotatedString(message.text)
+                                    )
+                                    android.widget.Toast.makeText(
+                                        bubbleContext, "Copied",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
                         )
+                    }
+            ) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = if (hasPhoto) 4.dp else 14.dp,
+                        vertical = if (hasPhoto) 4.dp else 10.dp
+                    )
+                ) {
+                    if (bitmap != null && photoSize != null) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(6.dp)
-                                .background(
-                                    Color.Black.copy(alpha = 0.5f),
-                                    RoundedCornerShape(8.dp)
+                                .size(photoSize.first.dp, photoSize.second.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.14f),
+                                    RoundedCornerShape(16.dp)
                                 )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clickable { fullIndex = 0 }
                         ) {
-                            Text(
-                                text = time,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                color = Color.White
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = "Attached photo",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
                             )
+                            Box(modifier = Modifier.align(Alignment.BottomEnd)) {
+                                TimePill()
+                            }
                         }
+                        Spacer(Modifier.height(4.dp))
                     }
-                    Spacer(Modifier.height(4.dp))
-                }
-                if (bitmaps.size > 1) {
-                    Box {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            bitmaps.chunked(2).forEach { rowBitmaps ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    rowBitmaps.forEach { bmp ->
-                                        val idx = bitmaps.indexOf(bmp)
-                                        Image(
-                                            bitmap = bmp,
-                                            contentDescription = "Attached photo",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(142.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .border(
-                                                    1.dp,
-                                                    Color.White.copy(alpha = 0.14f),
-                                                    RoundedCornerShape(12.dp)
-                                                )
-                                                .clickable { fullIndex = idx }
-                                        )
+                    if (bitmaps.size > 1) {
+                        Box {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                bitmaps.chunked(2).forEach { rowBitmaps ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        rowBitmaps.forEach { bmp ->
+                                            val idx = bitmaps.indexOf(bmp)
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = "Attached photo",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(142.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .border(
+                                                        1.dp,
+                                                        Color.White.copy(alpha = 0.14f),
+                                                        RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable { fullIndex = idx }
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            Box(modifier = Modifier.align(Alignment.BottomEnd)) {
+                                TimePill()
+                            }
                         }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(6.dp)
-                                .background(
-                                    Color.Black.copy(alpha = 0.5f),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = time,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                color = Color.White
-                            )
-                        }
+                        Spacer(Modifier.height(4.dp))
                     }
-                    Spacer(Modifier.height(4.dp))
-                }
-                fullIndex?.let { idx ->
-                    val fullBitmap = bitmaps.getOrNull(idx)
-                    if (fullBitmap != null) {
-                        Dialog(
-                            onDismissRequest = { fullIndex = null },
-                            properties = DialogProperties(usePlatformDefaultWidth = false)
-                        ) {
-                            Box(
+                    if (docPaths.isNotEmpty()) {
+                        docPaths.forEachIndexed { i, path ->
+                            Row(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black)
-                                    .clickable { fullIndex = null },
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black.copy(alpha = 0.25f))
+                                    .clickable { openDocument(path) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    bitmap = fullBitmap,
-                                    contentDescription = "Photo, full screen",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
+                                Icon(
+                                    Icons.Filled.Description,
+                                    contentDescription = "Document",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(28.dp)
                                 )
-                                IconButton(
-                                    onClick = { fullIndex = null },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(14.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = "Close",
-                                        tint = Color.White
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        docNames.getOrNull(i) ?: "Document",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "Tap to open",
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
                         }
                     }
-                }
-                if (docPaths.isNotEmpty()) {
-                    docPaths.forEachIndexed { i, path ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.Black.copy(alpha = 0.25f))
-                                .clickable { openDocument(path) }
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Filled.Description,
-                                contentDescription = "Document",
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    docNames.getOrNull(i) ?: "Document",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "Tap to open",
-                                    color = Color.White.copy(alpha = 0.7f),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                    if (message.text.isNotBlank()) {
+                        MarkdownText(
+                            text = message.text,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = if (hasPhoto) {
+                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            } else {
+                                Modifier
                             }
-                        }
-                        Spacer(Modifier.height(6.dp))
+                        )
+                    }
+                    if (!hasPhoto) {
+                        Text(
+                            text = time,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                            color = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.align(Alignment.End).padding(top = 3.dp)
+                        )
                     }
                 }
-                if (message.text.isNotBlank()) {
-                                clipboard.setText(
-                                    androidx.compose.ui.text.AnnotatedString(message.text)
-                                )
-                                android.widget.Toast.makeText(
-                                    bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+            }
+        }
+        if (!isUser && message.text.isNotBlank()) {
+            Row(
+                modifier = Modifier.padding(start = 34.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        clipboard.setText(
+                            androidx.compose.ui.text.AnnotatedString(message.text)
+                        )
+                        android.widget.Toast.makeText(
+                            bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.ContentCopy,
+                        contentDescription = "Copy",
+                        tint = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
-        ) {
-            Column(
-                modifier = Modifier.padding(
-                    horizontal = if (hasPhoto) 4.dp else 14.dp,
-                    vertical = if (hasPhoto) 4.dp else 10.dp
-                )
-            ) {
-                if (bitmap != null && photoSize != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(photoSize.first.dp, photoSize.second.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .border(
-                                1.dp,
-                                Color.White.copy(alpha = 0.14f),
-                                RoundedCornerShape(16.dp)
-                            )
-                            .clickable { fullIndex = 0 }
-                    ) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = "Attached photo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
+                IconButton(
+                    onClick = {
+                        val shareIntent = android.content.Intent(
+                            android.content.Intent.ACTION_SEND
+                        ).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, message.text)
+                        }
+                        bubbleContext.startActivity(
+                            android.content.Intent.createChooser(shareIntent, "Share")
                         )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(6.dp)
-                                .background(
-                                    Color.Black.copy(alpha = 0.5f),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = time,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                color = Color.White
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
+                    },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Share,
+                        contentDescription = "Share",
+                        tint = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
-                if (bitmaps.size > 1) {
-                    Box {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            bitmaps.chunked(2).forEach { rowBitmaps ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    rowBitmaps.forEach { bmp ->
-                                        val idx = bitmaps.indexOf(bmp)
-                                        Image(
-                                            bitmap = bmp,
-                                            contentDescription = "Attached photo",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(142.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .border(
-                                                    1.dp,
-                                                    Color.White.copy(alpha = 0.14f),
-                                                    RoundedCornerShape(12.dp)
-                                                )
-                                                .clickable { fullIndex = idx }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(6.dp)
-                                .background(
-                                    Color.Black.copy(alpha = 0.5f),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = time,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                color = Color.White
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                }
-                fullIndex?.let { idx ->
-                    val fullBitmap = bitmaps.getOrNull(idx)
-                    if (fullBitmap != null) {
-                        Dialog(
-                            onDismissRequest = { fullIndex = null },
-                            properties = DialogProperties(usePlatformDefaultWidth = false)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black)
-                                    .clickable { fullIndex = null },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = fullBitmap,
-                                    contentDescription = "Photo, full screen",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                IconButton(
-                                    onClick = { fullIndex = null },
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(14.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = "Close",
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                if (message.docPath != null) {
-                    Row(
+            }
+        }
+    }
+
+    fullIndex?.let { idx ->
+        val fullBitmap = bitmaps.getOrNull(idx)
+        if (fullBitmap != null) {
+            Dialog(
+                onDismissRequest = { fullIndex = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .clickable { fullIndex = null },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = fullBitmap,
+                        contentDescription = "Photo, full screen",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    IconButton(
+                        onClick = { fullIndex = null },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.25f))
-                            .clickable { openDocument() }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .align(Alignment.TopEnd)
+                            .padding(14.dp)
                     ) {
                         Icon(
-                            Icons.Filled.Description,
-                            contentDescription = "Document",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
+                            Icons.Filled.Close,
+                            contentDescription = "Close",
+                            tint = Color.White
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                message.docName ?: "Document",
-                                color = Color.White,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                "Tap to open",
-                                color = Color.White.copy(alpha = 0.7f),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
                     }
-                    Spacer(Modifier.height(6.dp))
-                }
-                if (message.text.isNotBlank()) {
-                    MarkdownText(
-                        text = message.text,
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = if (hasPhoto) {
-                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        } else {
-                            Modifier
-                        }
-                    )
-                }
-                if (!hasPhoto) {
-                    Text(
-                        text = time,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                        color = Color.White.copy(alpha = 0.65f),
-                        modifier = Modifier.align(Alignment.End).padding(top = 3.dp)
-                    )
                 }
             }
         }
-    }
-    if (!isUser && message.text.isNotBlank()) {
-        Row(
-            modifier = Modifier.padding(start = 34.dp, top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = {
-                    clipboard.setText(
-                        androidx.compose.ui.text.AnnotatedString(message.text)
-                    )
-                    android.widget.Toast.makeText(
-                        bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                },
-                modifier = Modifier.size(30.dp)
-            ) {
-                Icon(
-                    Icons.Filled.ContentCopy,
-                    contentDescription = "Copy",
-                    tint = Color.White.copy(alpha = 0.55f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            IconButton(
-                onClick = {
-                    val shareIntent = android.content.Intent(
-                        android.content.Intent.ACTION_SEND
-                    ).apply {
-                        type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_TEXT, message.text)
-                    }
-                    bubbleContext.startActivity(
-                        android.content.Intent.createChooser(shareIntent, "Share")
-                    )
-                },
-                modifier = Modifier.size(30.dp)
-            ) {
-                Icon(
-                    Icons.Filled.Share,
-                    contentDescription = "Share",
-                    tint = Color.White.copy(alpha = 0.55f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
     }
 }
