@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 /** Outcome of a REST chat call — failures carry Google's own error text. */
 sealed class RestResult {
     data class Ok(val text: String) : RestResult()
-    data class Fail(val reason: String, val modelUnavailable: Boolean = false) : RestResult()
+    data class Fail(val reason: String, val modelUnavailable: Boolean = false, val emptyReply: Boolean = false) : RestResult()
 }
 
 /**
@@ -66,7 +66,7 @@ object GeminiRestClient {
             val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable) return fail
+            if (!fail.modelUnavailable && !fail.emptyReply) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -88,7 +88,7 @@ object GeminiRestClient {
             val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable) return fail
+            if (!fail.modelUnavailable && !fail.emptyReply) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -110,7 +110,7 @@ object GeminiRestClient {
             val result = askModel(key, model, question, docParts, history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable) return fail
+            if (!fail.modelUnavailable && !fail.emptyReply) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -161,7 +161,8 @@ object GeminiRestClient {
         inlineParts: List<Pair<String, String>>,
         history: List<ChatMessage>,
         memory: String = "",
-        unfiltered: Boolean = false
+        unfiltered: Boolean = false,
+        freshRetryDone: Boolean = false
     ): RestResult {
         return try {
             val contents = JSONArray()
@@ -306,11 +307,32 @@ object GeminiRestClient {
                     )
                 }
                 val json = JSONObject(raw)
-                val partsOut = json.optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?: return RestResult.Fail("Google returned an empty reply — please try again.")
+                val cand0 = json.optJSONArray("candidates")?.optJSONObject(0)
+                val partsOut = cand0?.optJSONObject("content")?.optJSONArray("parts")
+                if (partsOut == null) {
+                    // No usable candidate at all — often something in
+                    // the recent history or the saved memory makes Google
+                    // return nothing mid-conversation. Retry ONCE with a
+                    // completely fresh context before giving up.
+                    if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
+                        return askModel(
+                            key, model, question, inlineParts,
+                            emptyList(), "", unfiltered, true
+                        )
+                    }
+                    val blockReason = json.optJSONObject("promptFeedback")
+                        ?.optString("blockReason").orEmpty()
+                    val finish = cand0?.optString("finishReason").orEmpty()
+                    val why = when {
+                        blockReason.isNotBlank() -> " (blockReason: $blockReason)"
+                        finish.isNotBlank() -> " (finishReason: $finish)"
+                        else -> ""
+                    }
+                    return RestResult.Fail(
+                        "Google returned an empty reply$why — please try again.",
+                        emptyReply = true
+                    )
+                }
                 val sb = StringBuilder()
                 for (i in 0 until partsOut.length()) {
                     val p = partsOut.optJSONObject(i) ?: continue
@@ -318,8 +340,21 @@ object GeminiRestClient {
                     p.optString("text").let { sb.append(it) }
                 }
                 val text = sb.toString().trim()
-                if (text.isBlank()) RestResult.Fail("Google returned an empty reply — please try again.")
-                else RestResult.Ok(text)
+                if (text.isBlank()) {
+                    if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
+                        askModel(
+                            key, model, question, inlineParts,
+                            emptyList(), "", unfiltered, true
+                        )
+                    } else {
+                        RestResult.Fail(
+                            "Google returned an empty reply — please try again.",
+                            emptyReply = true
+                        )
+                    }
+                } else {
+                    RestResult.Ok(text)
+                }
             }
         } catch (e: Exception) {
             RestResult.Fail("Network problem: ${e.message ?: "no internet connection"}")
