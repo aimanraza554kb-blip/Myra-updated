@@ -73,6 +73,7 @@ object GeminiRestClient {
     /** Ask Gemini about an attached document (base64 inline data). */
     fun askDocument(
         apiKey: <redacted>        question: String,
+        question: String,
         docBase64: String,
         mimeType: String,
         history: List<ChatMessage> = emptyList()
