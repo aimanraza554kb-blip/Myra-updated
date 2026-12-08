@@ -40,7 +40,8 @@ class SettingsRepository(private val prefs: SecurePreferences) {
     fun setMemory(value: String) = prefs.putString("chat_memory", value.take(6000))
 
     /** Owner-only admin mode: SHA-256 of the password + on/off state. */
-    fun adminPasswordHash(): String = Constants.ADMIN_PASSWORD_HASH
+    fun adminPasswordHash(): String = prefs.getString("admin_pw_hash", "")
+    fun setAdminPasswordHash(value: String) = prefs.putString("admin_pw_hash", value)
     fun adminMode(): Boolean = prefs.getBoolean("admin_mode", false)
     fun setAdminMode(value: Boolean) = prefs.putBoolean("admin_mode", value)
 

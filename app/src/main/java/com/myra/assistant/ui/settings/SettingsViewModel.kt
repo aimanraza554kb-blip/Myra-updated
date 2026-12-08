@@ -55,10 +55,19 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun memory() = settings.memory()
     fun clearMemory() = settings.setMemory("")
 
+    fun adminPasswordSet() = settings.adminPasswordHash().isNotEmpty()
+    fun adminMode() = settings.adminMode()
+    fun clearAdminMode() = settings.setAdminMode(false)
+
     fun clearChat() {
         viewModelScope.launch {
             com.myra.assistant.data.ServiceLocator.conversationRepository.clear()
         }
+    }
+    fun setAdminPassword(plain: String) {
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(plain.toByteArray(Charsets.UTF_8))
+        settings.setAdminPasswordHash(bytes.joinToString("") { "%02x".format(it) })
     }
 
     fun customPersonality() = settings.customPersonality()

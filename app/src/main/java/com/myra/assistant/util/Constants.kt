@@ -3,14 +3,6 @@ package com.myra.assistant.util
 /** Global constants shared across MYRA. */
 object Constants {
 
-    /**
-     * SHA-256 of the owner's admin password. Change it by replacing this
-     * value with the SHA-256 hex of your own password (the password itself
-     * is never stored anywhere in the app).
-     */
-    const val ADMIN_PASSWORD_HASH =
-        "cc461a186ed679ec323ad9bd9c7dd8d094e391c93f69697e63e95a6b15083c56"
-
     const val SECURE_PREFS_FILE = "myra_secure_prefs"
     const val DATABASE_NAME = "myra.db"
 
