@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 /** Outcome of a REST chat call — failures carry Google's own error text. */
 sealed class RestResult {
     data class Ok(val text: String) : RestResult()
-    data class Fail(val reason: String, val modelUnavailable: Boolean = false, val emptyReply: Boolean = false) : RestResult()
+    data class Fail(val reason: String, val modelUnavailable: Boolean = false, val emptyReply: Boolean = false, val overloaded: Boolean = false) : RestResult()
 }
 
 /**
@@ -66,7 +66,7 @@ object GeminiRestClient {
             val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable && !fail.emptyReply) return fail
+            if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -88,7 +88,7 @@ object GeminiRestClient {
             val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable && !fail.emptyReply) return fail
+            if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -110,7 +110,7 @@ object GeminiRestClient {
             val result = askModel(key, model, question, docParts, history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable && !fail.emptyReply) return fail
+            if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -272,6 +272,14 @@ object GeminiRestClient {
                     )
                 )
 
+            body.put(
+                "generationConfig",
+                JSONObject().put(
+                    "thinkingConfig",
+                    JSONObject().put("thinkingLevel", "minimal")
+                )
+            )
+
             if (unfiltered) {
                 val cats = JSONArray()
                 for (cat in listOf(
@@ -303,7 +311,9 @@ object GeminiRestClient {
                     }
                     return RestResult.Fail(
                         "Google error ${resp.code}: ${googleMsg ?: "no details provided"}",
-                        modelUnavailable = resp.code == 404
+                        modelUnavailable = resp.code == 404,
+                        overloaded = resp.code == 429 || resp.code == 500 ||
+                            resp.code == 502 || resp.code == 503
                     )
                 }
                 val json = JSONObject(raw)
