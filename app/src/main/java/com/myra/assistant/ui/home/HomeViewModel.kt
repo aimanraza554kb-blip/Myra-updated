@@ -81,6 +81,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * itself still runs over the microphone/Live session as before.)
      */
     private var awaitingAdminPassword = false
+    private var creatorFlow = false
+
+    // SHA-256 of the owner's admin password (plain text is not kept in code).
+    private val ADMIN_PASSWORD_SHA256 =
+        "cc461a186ed679ec323ad9bd9c7dd8d094e391c93f69697e63e95a6b15083c56"
 
     private fun sha256(text: String): String {
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
@@ -96,45 +101,44 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // The password attempt is never saved and never sent to Google.
         if (awaitingAdminPassword) {
             awaitingAdminPassword = false
+            val viaCreator = creatorFlow
+            creatorFlow = false
             viewModelScope.launch {
-                val saved = settings.adminPasswordHash()
-                if (saved.isNotEmpty() && sha256(trimmed) == saved) {
+                if (sha256(trimmed) == ADMIN_PASSWORD_SHA256) {
                     settings.setAdminMode(true)
                     conversation.add(
                         ChatMessage.Role.ASSISTANT,
-                        "Admin mode ON. Filtration minimum par hai \u2014 ab main seedha jawab dungi. Band karne ke liye 'filtration lagao' likho."
+                        if (viaCreator)
+                            "Hello Salman, admin mode activated. Filtration is now at minimum. Type 'filtration on' to turn it back on."
+                        else
+                            "Admin mode ON. Filtration is now at minimum. Type 'filtration on' to turn it back on."
                     )
                 } else {
+                    settings.setAdminMode(false)
                     conversation.add(
                         ChatMessage.Role.ASSISTANT,
-                        "Ghalat password. Admin mode band hai."
+                        "Wrong password. Admin mode is off."
                     )
                 }
             }
             return
         }
-        if (lower == "remove filtration" || lower == "remove filter" ||
-            lower == "filtration hatao" || lower == "admin mode"
+        val normalized = lower.replace(Regex("[^a-z ]"), "").replace(Regex("\\s+"), " ").trim()
+        val isCreatorClaim = normalized.contains("i am your creator") ||
+            normalized.contains("i am you your creator") ||
+            normalized.contains("i am the creator")
+        if (isCreatorClaim ||
+            lower == "remove filtration" || lower == "remove filter" ||
+            lower == "filtration hatao" || lower == "admin mode" ||
+            lower == "filtration off"
         ) {
             viewModelScope.launch {
-                when {
-                    settings.adminPasswordHash().isEmpty() ->
-                        conversation.add(
-                            ChatMessage.Role.ASSISTANT,
-                            "Pehle Settings mein ja kar admin password set karo \u2014 us ke baghair filtration nahi hat sakti."
-                        )
-                    settings.adminMode() ->
-                        conversation.add(
-                            ChatMessage.Role.ASSISTANT,
-                            "Admin mode pehle se ON hai."
-                        )
-                    else -> {
-                        awaitingAdminPassword = true
-                        conversation.add(
-                            ChatMessage.Role.ASSISTANT,
-                            "Admin password likho:"
-                        )
-                    }
+                if (settings.adminMode()) {
+                    conversation.add(ChatMessage.Role.ASSISTANT, "Admin mode is already ON.")
+                } else {
+                    awaitingAdminPassword = true
+                    creatorFlow = isCreatorClaim
+                    conversation.add(ChatMessage.Role.ASSISTANT, "Enter admin password:")
                 }
             }
             return
@@ -146,7 +150,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 settings.setAdminMode(false)
                 conversation.add(
                     ChatMessage.Role.ASSISTANT,
-                    "Admin mode OFF. Filtration wapas normal hai."
+                    "Admin mode OFF. Filtration is back to normal."
                 )
             }
             return

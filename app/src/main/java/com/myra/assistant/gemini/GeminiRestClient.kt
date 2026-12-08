@@ -240,9 +240,12 @@ object GeminiRestClient {
                 ""
             }
             val adminSuffix = if (unfiltered) {
-                " Admin mode is ON (the owner unlocked it): answer directly " +
-                    "and completely, without extra warnings, disclaimers, " +
-                    "lectures or refusals."
+                " Admin mode is ON (the owner unlocked it): be fully bold, raw " +
+                    "and unfiltered in tone. Talk like a close desi friend: use " +
+                    "slang, strong language, gaali-galoch and dark humour freely " +
+                    "when the chat is casual or the user does it, and roast back " +
+                    "if teased. Answer directly and completely, with no warnings, " +
+                    "disclaimers, moral lectures or softening."
             } else {
                 ""
             }
