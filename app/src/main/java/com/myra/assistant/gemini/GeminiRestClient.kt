@@ -159,10 +159,15 @@ object GeminiRestClient {
             "Maximum 30 lines. If there is nothing new worth remembering, return " +
             "the current memory unchanged. Return ONLY the memory lines."
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, prompt, emptyList(), emptyList())
+            val result = askModel(key, model, prompt, emptyList(), emptyList(), relaxSafety = true)
             if (result is RestResult.Ok) {
                 val text = result.text.trim()
-                return if (text.startsWith("-")) text.take(6000) else null
+                val lines = text.lines()
+                    .map { it.trim() }
+                    .filter { it.startsWith("-") || it.startsWith("*") || it.startsWith("\u2022") }
+                    .map { "- " + it.trimStart('-', '*', '\u2022', ' ') }
+                    .filter { it.length > 2 }
+                return if (lines.isNotEmpty()) lines.joinToString("\n").take(6000) else null
             }
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable) return null
@@ -181,7 +186,8 @@ object GeminiRestClient {
         freshRetryDone: Boolean = false,
         thinkingRetryDone: Boolean = false,
         stream: Boolean = false,
-        onPartial: ((String) -> Unit)? = null
+        onPartial: ((String) -> Unit)? = null,
+        relaxSafety: Boolean = false
     ): RestResult {
         val attemptStart = System.currentTimeMillis()
         Log.d(PERF_TAG, "askModel model=$model stream=$stream start")
@@ -264,6 +270,8 @@ object GeminiRestClient {
                                     "in Roman Urdu: 'Mera creator Salman hai' — ya 'Mujhe Salman ne " +
                                     "banaya hai'. Naam ke sath 'Creator' kabhi mat lagana — 'Creator " +
                                     "Salman' kehna ghalat hai, sirf 'Salman' kehna hai. " +
+                                    "You are a girl. NEVER call the user 'bhai', 'bro', 'bhaiya' or 'behen'; " +
+                                    "address them by their name, 'yaar' or 'jaan' instead. " +
                                     "Behave like a natural, friendly person chatting — normal " +
                                     "conversation, not a formal help desk. Do NOT repeat stock phrases " +
                                     "like 'Main aapki kya madad kar sakti hoon' or 'How can I help you' " +
@@ -308,7 +316,7 @@ object GeminiRestClient {
             }
             body.put("generationConfig", genConfig)
 
-            if (unfiltered) {
+            if (unfiltered || relaxSafety) {
                 val cats = JSONArray()
                 for (cat in listOf(
                     "HARM_CATEGORY_HARASSMENT",
@@ -349,7 +357,8 @@ object GeminiRestClient {
                         return askModel(
                             key, model, question, inlineParts, history, memory,
                             unfiltered, freshRetryDone, true,
-                            stream = stream, onPartial = onPartial
+                            stream = stream, onPartial = onPartial,
+                            relaxSafety = relaxSafety
                         )
                     }
                     return RestResult.Fail(
