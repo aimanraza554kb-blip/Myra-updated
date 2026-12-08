@@ -43,6 +43,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val _chatBusy = kotlinx.coroutines.flow.MutableStateFlow(false)
     val chatBusy: StateFlow<Boolean> = _chatBusy
 
+    // Live text of the reply currently streaming in (null when idle).
+    private val _streamingText = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val streamingText: StateFlow<String?> = _streamingText
+
+    private var perfReqCounter = 0
+
+    private fun perfLog(reqId: Int, stage: String, since: Long) {
+        android.util.Log.d(
+            "MYRA_PERFORMANCE",
+            "req=$reqId stage=$stage at +${System.currentTimeMillis() - since}ms"
+        )
+    }
+
     val messages: StateFlow<List<ChatMessage>> =
         ServiceLocator.conversationRepository.observeMessages()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -140,11 +153,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             conversation.add(ChatMessage.Role.USER, trimmed)
+            val perfReq = ++perfReqCounter
+            val perfStart = System.currentTimeMillis()
+            perfLog(perfReq, "submit", perfStart)
             _chatBusy.value = true
             try {
                 val history = conversation.recentForContext(11).dropLast(1)
                 when (val result = withContext(Dispatchers.IO) {
-                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history, settings.memory(), settings.adminMode())
+                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history, settings.memory(), settings.adminMode(), onPartial = { partial -> _streamingText.value = partial })
                 }) {
                     is com.myra.assistant.gemini.RestResult.Ok -> {
                         conversation.add(ChatMessage.Role.ASSISTANT, result.text)
@@ -153,8 +169,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     is com.myra.assistant.gemini.RestResult.Fail ->
                         conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
                 }
+                perfLog(perfReq, "total", perfStart)
             } finally {
                 _chatBusy.value = false
+                _streamingText.value = null
             }
         }
     }
@@ -187,7 +205,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val history = conversation.recentForContext(11).dropLast(1)
                 when (val result = withContext(Dispatchers.IO) {
                     GeminiRestClient.askPhotos(
-                        settings.apiKey(), q, prepared.map { it.second }, history, settings.memory(), settings.adminMode()
+                        settings.apiKey(), q, prepared.map { it.second }, history, settings.memory(), settings.adminMode(),
+                        onPartial = { partial -> _streamingText.value = partial }
                     )
                 }) {
                     is com.myra.assistant.gemini.RestResult.Ok -> {
@@ -199,6 +218,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } finally {
                 _chatBusy.value = false
+                _streamingText.value = null
             }
         }
     }
@@ -255,7 +275,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         q
                     }
-                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history, settings.memory(), settings.adminMode())
+                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history, settings.memory(), settings.adminMode(), onPartial = { partial -> _streamingText.value = partial })
                 }
                 when (result) {
                     is com.myra.assistant.gemini.RestResult.Ok -> {
@@ -267,6 +287,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } finally {
                 _chatBusy.value = false
+                _streamingText.value = null
             }
         }
     }

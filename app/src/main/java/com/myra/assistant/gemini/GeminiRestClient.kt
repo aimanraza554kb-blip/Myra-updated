@@ -5,6 +5,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -37,6 +38,12 @@ object GeminiRestClient {
         "gemini-3.5-flash"
     )
 
+    // How many recent chat turns go out as context with each request.
+    private const val CONTEXT_MESSAGES = 10
+
+    // Performance timing logs (Logcat tag for the speed diagnosis).
+    private const val PERF_TAG = "MYRA_PERFORMANCE"
+
     @Volatile
     private var thinkingUnsupported = false
 
@@ -60,16 +67,18 @@ object GeminiRestClient {
         jpegBase64: String? = null,
         history: List<ChatMessage> = emptyList(),
         memory: String = "",
-        unfiltered: Boolean = false
+        unfiltered: Boolean = false,
+        onPartial: ((String) -> Unit)? = null
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered, model != CHAT_MODELS[0])
+            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered, model != CHAT_MODELS[0], stream = onPartial != null, onPartial = onPartial)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
+            Log.d(PERF_TAG, "model=$model failed, next model if any")
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -82,16 +91,18 @@ object GeminiRestClient {
         imagesBase64: List<String>,
         history: List<ChatMessage> = emptyList(),
         memory: String = "",
-        unfiltered: Boolean = false
+        unfiltered: Boolean = false,
+        onPartial: ((String) -> Unit)? = null
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai \u2014 Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered, model != CHAT_MODELS[0])
+            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered, model != CHAT_MODELS[0], stream = onPartial != null, onPartial = onPartial)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
+            Log.d(PERF_TAG, "model=$model failed, next model if any")
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -104,16 +115,18 @@ object GeminiRestClient {
         docParts: List<Pair<String, String>>,
         history: List<ChatMessage> = emptyList(),
         memory: String = "",
-        unfiltered: Boolean = false
+        unfiltered: Boolean = false,
+        onPartial: ((String) -> Unit)? = null
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, docParts, history, memory, unfiltered, model != CHAT_MODELS[0])
+            val result = askModel(key, model, question, docParts, history, memory, unfiltered, model != CHAT_MODELS[0], stream = onPartial != null, onPartial = onPartial)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
+            Log.d(PERF_TAG, "model=$model failed, next model if any")
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -166,8 +179,12 @@ object GeminiRestClient {
         memory: String = "",
         unfiltered: Boolean = false,
         freshRetryDone: Boolean = false,
-        thinkingRetryDone: Boolean = false
+        thinkingRetryDone: Boolean = false,
+        stream: Boolean = false,
+        onPartial: ((String) -> Unit)? = null
     ): RestResult {
+        val attemptStart = System.currentTimeMillis()
+        Log.d(PERF_TAG, "askModel model=$model stream=$stream start")
         return try {
             val contents = JSONArray()
 
@@ -175,7 +192,7 @@ object GeminiRestClient {
             // bubbles, must start with a user turn, roles must alternate
             // (consecutive same-role turns are merged).
             val cleaned = mutableListOf<Pair<String, String>>()
-            for (m in history.takeLast(10)) {
+            for (m in history.takeLast(CONTEXT_MESSAGES)) {
                 val text = m.text.trim()
                 if (text.isBlank() || text.startsWith("⚠️")) continue
                 val role = if (m.role == ChatMessage.Role.USER) "user" else "model"
@@ -276,15 +293,14 @@ object GeminiRestClient {
                     )
                 )
 
+            val genConfig = JSONObject().put("maxOutputTokens", 4096)
             if (!thinkingRetryDone && !thinkingUnsupported) {
-                body.put(
-                    "generationConfig",
-                    JSONObject().put(
-                        "thinkingConfig",
-                        JSONObject().put("thinkingLevel", "low")
-                    )
+                genConfig.put(
+                    "thinkingConfig",
+                    JSONObject().put("thinkingLevel", "low")
                 )
             }
+            body.put("generationConfig", genConfig)
 
             if (unfiltered) {
                 val cats = JSONArray()
@@ -301,14 +317,19 @@ object GeminiRestClient {
                 body.put("safetySettings", cats)
             }
 
+            val url = if (stream) {
+                "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse&key=$key"
+            } else {
+                "${endpoint(model)}?key=$key"
+            }
             val request = Request.Builder()
-                .url("${endpoint(model)}?key=$key")
+                .url(url)
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
             http.newCall(request).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
+                    val raw = resp.body?.string().orEmpty()
                     val googleMsg = try {
                         JSONObject(raw).optJSONObject("error")?.optString("message")
                             ?.takeIf { it.isNotBlank() }
@@ -321,7 +342,8 @@ object GeminiRestClient {
                         thinkingUnsupported = true
                         return askModel(
                             key, model, question, inlineParts, history, memory,
-                            unfiltered, freshRetryDone, true
+                            unfiltered, freshRetryDone, true,
+                            stream = stream, onPartial = onPartial
                         )
                     }
                     return RestResult.Fail(
@@ -331,6 +353,66 @@ object GeminiRestClient {
                             resp.code == 502 || resp.code == 503
                     )
                 }
+                if (stream) {
+                    val sb = StringBuilder()
+                    var firstTokenLogged = false
+                    try {
+                        val source = resp.body?.source()
+                        while (source != null && !source.exhausted()) {
+                            val line = source.readUtf8Line() ?: break
+                            if (!line.startsWith("data:")) continue
+                            val payload = line.substring(5).trim()
+                            if (payload.isEmpty() || payload == "[DONE]") continue
+                            try {
+                                val chunkParts = JSONObject(payload)
+                                    .optJSONArray("candidates")?.optJSONObject(0)
+                                    ?.optJSONObject("content")?.optJSONArray("parts")
+                                    ?: continue
+                                for (i in 0 until chunkParts.length()) {
+                                    val cp = chunkParts.optJSONObject(i) ?: continue
+                                    if (cp.optBoolean("thought")) continue
+                                    sb.append(cp.optString("text"))
+                                }
+                                if (sb.isNotEmpty()) {
+                                    if (!firstTokenLogged) {
+                                        firstTokenLogged = true
+                                        Log.d(
+                                            PERF_TAG,
+                                            "model=$model firstToken in " +
+                                                "${System.currentTimeMillis() - attemptStart}ms"
+                                        )
+                                    }
+                                    onPartial?.invoke(sb.toString())
+                                }
+                            } catch (e: Exception) {
+                                // Skip a malformed chunk; keep streaming.
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (sb.isBlank()) throw e
+                    }
+                    val streamText = sb.toString().trim()
+                    if (streamText.isBlank()) {
+                        if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
+                            return askModel(
+                                key, model, question, inlineParts,
+                                emptyList(), "", unfiltered, true,
+                                stream = stream, onPartial = onPartial
+                            )
+                        }
+                        return RestResult.Fail(
+                            "Google returned an empty reply — please try again.",
+                            emptyReply = true
+                        )
+                    }
+                    Log.d(
+                        PERF_TAG,
+                        "model=$model stream done in " +
+                            "${System.currentTimeMillis() - attemptStart}ms"
+                    )
+                    return RestResult.Ok(streamText)
+                }
+                val raw = resp.body?.string().orEmpty()
                 val json = JSONObject(raw)
                 val cand0 = json.optJSONArray("candidates")?.optJSONObject(0)
                 val partsOut = cand0?.optJSONObject("content")?.optJSONArray("parts")
@@ -342,7 +424,8 @@ object GeminiRestClient {
                     if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
                         return askModel(
                             key, model, question, inlineParts,
-                            emptyList(), "", unfiltered, true
+                            emptyList(), "", unfiltered, true,
+                            stream = stream, onPartial = onPartial
                         )
                     }
                     val blockReason = json.optJSONObject("promptFeedback")
@@ -369,7 +452,8 @@ object GeminiRestClient {
                     if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
                         askModel(
                             key, model, question, inlineParts,
-                            emptyList(), "", unfiltered, true
+                            emptyList(), "", unfiltered, true,
+                            stream = stream, onPartial = onPartial
                         )
                     } else {
                         RestResult.Fail(

@@ -109,6 +109,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     val state by viewModel.connectionState.collectAsStateWithLifecycle()
     val active by viewModel.active.collectAsStateWithLifecycle()
     val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
+    val streamingText by viewModel.streamingText.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
     var pickedImages by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var pickedDocs by remember { mutableStateOf<List<Pair<Uri, String>>>(emptyList()) }
@@ -128,7 +129,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
         }
     }
     var initialScrollDone by remember { mutableStateOf(false) }
-    LaunchedEffect(messages.size, chatBusy) {
+    LaunchedEffect(messages.size, chatBusy, streamingText) {
         if (messages.isEmpty()) return@LaunchedEffect
         // The typing bubble sits one past the last message.
         val target = if (chatBusy) messages.size else messages.lastIndex
@@ -374,7 +375,18 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             MessageBubble(message = message, showTail = groupEnd)
                         }
                     }
-                    if (chatBusy) {
+                    val streamNow = streamingText
+                    if (streamNow != null) {
+                        item {
+                            MessageBubble(
+                                message = ChatMessage(
+                                    role = ChatMessage.Role.ASSISTANT,
+                                    text = streamNow
+                                ),
+                                showTail = false
+                            )
+                        }
+                    } else if (chatBusy) {
                         item { TypingBubble() }
                     }
                 }
