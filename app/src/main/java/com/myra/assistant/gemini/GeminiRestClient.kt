@@ -297,7 +297,10 @@ object GeminiRestClient {
             if (!thinkingRetryDone && !thinkingUnsupported) {
                 genConfig.put(
                     "thinkingConfig",
-                    JSONObject().put("thinkingLevel", "low")
+                    JSONObject().put(
+                        "thinkingLevel",
+                        if (model.contains("lite")) "minimal" else "low"
+                    )
                 )
             }
             body.put("generationConfig", genConfig)

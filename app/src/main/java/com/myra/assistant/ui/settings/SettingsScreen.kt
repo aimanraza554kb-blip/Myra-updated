@@ -186,54 +186,6 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 }
             }
 
-            SectionLabel("ADMIN")
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    var adminPw by remember { mutableStateOf("") }
-                    var adminSet by remember { mutableStateOf(viewModel.adminPasswordSet()) }
-                    var adminOn by remember { mutableStateOf(viewModel.adminMode()) }
-                    Text(
-                        "Admin mode lowers MYRA's filters to the minimum Google allows. It unlocks only with your password: in chat, write \u201cremove filtration\u201d and then your password.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MyraTextSecondary
-                    )
-                    Text(
-                        if (adminOn) "Admin mode is ON" else "Admin mode is OFF",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MyraTextSecondary
-                    )
-                    OutlinedTextField(
-                        adminPw, { adminPw = it }, Modifier.fillMaxWidth(),
-                        label = { Text(if (adminSet) "New admin password" else "Set admin password") },
-                        shape = fieldShape,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
-                    )
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            if (adminPw.isNotBlank()) {
-                                viewModel.setAdminPassword(adminPw)
-                                adminSet = true
-                                adminPw = ""
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (adminSet) "Change password" else "Save password")
-                    }
-                    if (adminOn) {
-                        androidx.compose.material3.Button(
-                            onClick = {
-                                viewModel.clearAdminMode()
-                                adminOn = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Turn admin mode off")
-                        }
-                    }
-                }
-            }
-
             SectionLabel("PREFERENCES")
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
