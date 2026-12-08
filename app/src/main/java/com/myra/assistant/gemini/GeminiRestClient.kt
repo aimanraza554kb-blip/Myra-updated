@@ -272,14 +272,6 @@ object GeminiRestClient {
                     )
                 )
 
-            body.put(
-                "generationConfig",
-                JSONObject().put(
-                    "thinkingConfig",
-                    JSONObject().put("thinkingLevel", "minimal")
-                )
-            )
-
             if (unfiltered) {
                 val cats = JSONArray()
                 for (cat in listOf(
