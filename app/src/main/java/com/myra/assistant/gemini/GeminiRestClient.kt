@@ -37,12 +37,15 @@ object GeminiRestClient {
         "gemini-3.5-flash"
     )
 
+    @Volatile
+    private var thinkingUnsupported = false
+
     private fun endpoint(model: String) =
         "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     /**
@@ -63,7 +66,7 @@ object GeminiRestClient {
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered)
+            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered, model != CHAT_MODELS[0])
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
@@ -85,7 +88,7 @@ object GeminiRestClient {
         if (key.isBlank()) return RestResult.Fail("API key khali hai \u2014 Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered)
+            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered, model != CHAT_MODELS[0])
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
@@ -107,7 +110,7 @@ object GeminiRestClient {
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, docParts, history, memory, unfiltered)
+            val result = askModel(key, model, question, docParts, history, memory, unfiltered, model != CHAT_MODELS[0])
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
             if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
@@ -162,7 +165,8 @@ object GeminiRestClient {
         history: List<ChatMessage>,
         memory: String = "",
         unfiltered: Boolean = false,
-        freshRetryDone: Boolean = false
+        freshRetryDone: Boolean = false,
+        thinkingRetryDone: Boolean = false
     ): RestResult {
         return try {
             val contents = JSONArray()
@@ -272,6 +276,16 @@ object GeminiRestClient {
                     )
                 )
 
+            if (!thinkingRetryDone && !thinkingUnsupported) {
+                body.put(
+                    "generationConfig",
+                    JSONObject().put(
+                        "thinkingConfig",
+                        JSONObject().put("thinkingLevel", "low")
+                    )
+                )
+            }
+
             if (unfiltered) {
                 val cats = JSONArray()
                 for (cat in listOf(
@@ -300,6 +314,15 @@ object GeminiRestClient {
                             ?.takeIf { it.isNotBlank() }
                     } catch (e: Exception) {
                         null
+                    }
+                    if (!thinkingRetryDone &&
+                        googleMsg?.contains("thinking", ignoreCase = true) == true
+                    ) {
+                        thinkingUnsupported = true
+                        return askModel(
+                            key, model, question, inlineParts, history, memory,
+                            unfiltered, freshRetryDone, true
+                        )
                     }
                     return RestResult.Fail(
                         "Google error ${resp.code}: ${googleMsg ?: "no details provided"}",
