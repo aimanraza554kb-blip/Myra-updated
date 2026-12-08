@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Photos taken from the in-chat camera button land in the cache dir
+         first (then the app copies them into its private chat storage). -->
+    <cache-path name="camera" path="camera/" />
+    <files-path name="chat_images" path="chat_images/" />
+    <files-path name="chat_docs" path="chat_docs/" />
+    <!-- Downloaded update APK (DownloadManager destination). -->
+    <external-files-path name="update_downloads" path="Download/" />
+</paths>

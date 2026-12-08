@@ -1,0 +1,397 @@
+package com.myra.assistant.ui.home
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.myra.assistant.data.ServiceLocator
+import com.myra.assistant.data.model.ChatMessage
+import com.myra.assistant.data.model.ConnectionState
+import com.myra.assistant.gemini.GeminiRestClient
+import com.myra.assistant.service.MyraForegroundService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+
+/** Drives the main voice screen and the chat screen. */
+class HomeViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val session = ServiceLocator.voiceSessionManager
+    private val conversation = ServiceLocator.conversationRepository
+    private val settings = ServiceLocator.settingsRepository
+
+    val connectionState: StateFlow<ConnectionState> = session.connectionState
+    val inputTranscript: StateFlow<String> = session.inputTranscript
+    val outputTranscript: StateFlow<String> = session.outputTranscript
+    val amplitude: StateFlow<Float> = session.amplitude
+    val micMuted: StateFlow<Boolean> = session.micMuted
+    val playbackMuted: StateFlow<Boolean> = session.playbackMuted
+    val active: StateFlow<Boolean> = session.active
+    val lastError: StateFlow<String> = session.lastError
+
+    /** True while a typed-chat reply is being fetched — drives the
+     *  typing indicator bubble in the chat screen. */
+    private val _chatBusy = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val chatBusy: StateFlow<Boolean> = _chatBusy
+
+    // Live text of the reply currently streaming in (null when idle).
+    private val _streamingText = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val streamingText: StateFlow<String?> = _streamingText
+
+    private var perfReqCounter = 0
+
+    private fun perfLog(reqId: Int, stage: String, since: Long) {
+        android.util.Log.d(
+            "MYRA_PERFORMANCE",
+            "req=$reqId stage=$stage at +${System.currentTimeMillis() - since}ms"
+        )
+    }
+
+    val messages: StateFlow<List<ChatMessage>> =
+        ServiceLocator.conversationRepository.observeMessages()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun toggleSession() {
+        val context = getApplication<Application>()
+        if (active.value) {
+            MyraForegroundService.stop(context)
+        } else {
+            MyraForegroundService.startSession(context)
+        }
+    }
+
+    fun toggleMic() = session.toggleMic()
+    fun togglePlayback() = session.togglePlayback()
+    fun interrupt() = session.interrupt()
+    fun sendText(text: String) = session.sendText(text)
+
+    /**
+     * Typed chat send — ALWAYS answered through the REST client, whether
+     * the voice session is running or stopped, so the chat never depends
+     * on the Live connection and always replies. (Voice conversation
+     * itself still runs over the microphone/Live session as before.)
+     */
+    private var awaitingAdminPassword = false
+
+    private fun sha256(text: String): String {
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun sendChatText(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return
+        val lower = trimmed.lowercase()
+        // Owner's admin gate: chat commands toggle the unfiltered mode.
+        // The password attempt is never saved and never sent to Google.
+        if (awaitingAdminPassword) {
+            awaitingAdminPassword = false
+            viewModelScope.launch {
+                val saved = settings.adminPasswordHash()
+                if (saved.isNotEmpty() && sha256(trimmed) == saved) {
+                    settings.setAdminMode(true)
+                    conversation.add(
+                        ChatMessage.Role.ASSISTANT,
+                        "Admin mode ON. Filtration minimum par hai \u2014 ab main seedha jawab dungi. Band karne ke liye 'filtration lagao' likho."
+                    )
+                } else {
+                    conversation.add(
+                        ChatMessage.Role.ASSISTANT,
+                        "Ghalat password. Admin mode band hai."
+                    )
+                }
+            }
+            return
+        }
+        if (lower == "remove filtration" || lower == "remove filter" ||
+            lower == "filtration hatao" || lower == "admin mode"
+        ) {
+            viewModelScope.launch {
+                when {
+                    settings.adminPasswordHash().isEmpty() ->
+                        conversation.add(
+                            ChatMessage.Role.ASSISTANT,
+                            "Pehle Settings mein ja kar admin password set karo \u2014 us ke baghair filtration nahi hat sakti."
+                        )
+                    settings.adminMode() ->
+                        conversation.add(
+                            ChatMessage.Role.ASSISTANT,
+                            "Admin mode pehle se ON hai."
+                        )
+                    else -> {
+                        awaitingAdminPassword = true
+                        conversation.add(
+                            ChatMessage.Role.ASSISTANT,
+                            "Admin password likho:"
+                        )
+                    }
+                }
+            }
+            return
+        }
+        if (lower == "filtration lagao" || lower == "admin off" ||
+            lower == "filtration on"
+        ) {
+            viewModelScope.launch {
+                settings.setAdminMode(false)
+                conversation.add(
+                    ChatMessage.Role.ASSISTANT,
+                    "Admin mode OFF. Filtration wapas normal hai."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            conversation.add(ChatMessage.Role.USER, trimmed)
+            val perfReq = ++perfReqCounter
+            val perfStart = System.currentTimeMillis()
+            perfLog(perfReq, "submit", perfStart)
+            _chatBusy.value = true
+            try {
+                val history = conversation.recentForContext(11).dropLast(1)
+                when (val result = withContext(Dispatchers.IO) {
+                    GeminiRestClient.ask(settings.apiKey(), trimmed, null, history, settings.memory(), settings.adminMode(), onPartial = { partial -> _streamingText.value = partial })
+                }) {
+                    is com.myra.assistant.gemini.RestResult.Ok -> {
+                        conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                        refreshMemory()
+                    }
+                    is com.myra.assistant.gemini.RestResult.Fail ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, "⚠️ ${result.reason}")
+                }
+                perfLog(perfReq, "total", perfStart)
+            } finally {
+                _chatBusy.value = false
+                _streamingText.value = null
+            }
+        }
+    }
+
+    /**
+     * Send a photo with an optional question. The photo is downscaled,
+     * saved into the app's private storage (so it stays in the chat
+     * history) and asked about through the vision-capable REST model.
+     */
+    fun sendPhotoQuestion(imageUris: List<Uri>, question: String) {
+        val context = getApplication<Application>()
+        val q = question.trim().ifBlank {
+            if (imageUris.size > 1) "Tell me about these photos \u2014 what's in them?"
+            else "Tell me about this photo \u2014 what's in it?"
+        }
+        viewModelScope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                imageUris.take(6).mapNotNull { prepareImage(context, it) }
+            }
+            if (prepared.isEmpty()) {
+                conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f Couldn't open the photo. Please try again.")
+                return@launch
+            }
+            conversation.add(
+                ChatMessage.Role.USER, q,
+                imagePath = prepared.joinToString("\n") { it.first }
+            )
+            _chatBusy.value = true
+            try {
+                val history = conversation.recentForContext(11).dropLast(1)
+                when (val result = withContext(Dispatchers.IO) {
+                    GeminiRestClient.askPhotos(
+                        settings.apiKey(), q, prepared.map { it.second }, history, settings.memory(), settings.adminMode(),
+                        onPartial = { partial -> _streamingText.value = partial }
+                    )
+                }) {
+                    is com.myra.assistant.gemini.RestResult.Ok -> {
+                        conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                        refreshMemory()
+                    }
+                    is com.myra.assistant.gemini.RestResult.Fail ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f ${result.reason}")
+                }
+            } finally {
+                _chatBusy.value = false
+                _streamingText.value = null
+            }
+        }
+    }
+
+    fun sendDocumentQuestion(docs: List<Pair<Uri, String>>, question: String) {
+        val context = getApplication<Application>()
+        val q = question.trim().ifBlank {
+            if (docs.size > 1) "Tell me about these documents \u2014 what's in them?"
+            else "Tell me about this document \u2014 what's in it?"
+        }
+        viewModelScope.launch {
+            val prepared = mutableListOf<Triple<PreparedDoc, String, String>>()
+            var firstError: String? = null
+            for ((uri, name) in docs.take(5)) {
+                try {
+                    val p = withContext(Dispatchers.IO) { prepareDocument(context, uri, name) }
+                    if (p != null) {
+                        prepared.add(Triple(p, name, p.path))
+                    } else if (firstError == null) {
+                        firstError = "read"
+                    }
+                } catch (e: IllegalArgumentException) {
+                    if (firstError == null) firstError = e.message
+                }
+            }
+            if (prepared.isEmpty()) {
+                val msg = when (firstError) {
+                    "too_big" -> "\u26a0\ufe0f That file is too big \u2014 documents up to about 12 MB work."
+                    "unsupported" -> "\u26a0\ufe0f This file type isn't supported yet \u2014 PDF and text files (.txt, .md, .csv) work."
+                    else -> "\u26a0\ufe0f Couldn't read that document. Please try again."
+                }
+                conversation.add(ChatMessage.Role.ASSISTANT, msg)
+                return@launch
+            }
+            conversation.add(
+                ChatMessage.Role.USER, q,
+                docPath = prepared.joinToString("\n") { it.third },
+                docName = prepared.joinToString("\n") { it.second }
+            )
+            _chatBusy.value = true
+            try {
+                val history = conversation.recentForContext(11).dropLast(1)
+                val result = withContext(Dispatchers.IO) {
+                    val pdfParts = prepared.mapNotNull { (p, _, _) ->
+                        p.pdfBase64?.let { "application/pdf" to it }
+                    }
+                    val textSections = prepared.mapNotNull { (p, name, _) ->
+                        p.text?.let { "Document \"$name\":\n$it" }
+                    }
+                    val full = if (textSections.isNotEmpty()) {
+                        "Here are documents:\n\n" +
+                            textSections.joinToString("\n\n").take(60000) +
+                            "\n\nQuestion: " + q
+                    } else {
+                        q
+                    }
+                    GeminiRestClient.askDocument(settings.apiKey(), full, pdfParts, history, settings.memory(), settings.adminMode(), onPartial = { partial -> _streamingText.value = partial })
+                }
+                when (result) {
+                    is com.myra.assistant.gemini.RestResult.Ok -> {
+                        conversation.add(ChatMessage.Role.ASSISTANT, result.text)
+                        refreshMemory()
+                    }
+                    is com.myra.assistant.gemini.RestResult.Fail ->
+                        conversation.add(ChatMessage.Role.ASSISTANT, "\u26a0\ufe0f ${result.reason}")
+                }
+            } finally {
+                _chatBusy.value = false
+                _streamingText.value = null
+            }
+        }
+    }
+
+    /** Delete every chat message (MYRA's memory of the user is kept). */
+    fun clearChat() {
+        viewModelScope.launch { conversation.clear() }
+    }
+
+    /**
+     * Best-effort memory update after a reply: MYRA re-reads the recent
+     * chat and saves durable facts about the user, so new chats still
+     * remember him. Runs quietly in the background.
+     */
+    private fun refreshMemory() {
+        viewModelScope.launch {
+            try {
+                val chat = conversation.recentForContext(10)
+                val updated = withContext(Dispatchers.IO) {
+                    GeminiRestClient.updateMemory(
+                        settings.apiKey(), settings.memory(), chat
+                    )
+                }
+                if (updated != null && updated != settings.memory()) {
+                    settings.setMemory(updated)
+                }
+            } catch (e: Exception) {
+                // Memory is best-effort — never disturb the chat for it.
+            }
+        }
+    }
+
+    private data class PreparedDoc(
+        val path: String,
+        val pdfBase64: String?,
+        val text: String?
+    )
+
+    /** Copy the picked document into app storage; PDFs go to Gemini as
+     *  inline data, text files are read and embedded in the prompt. */
+    private fun prepareDocument(context: Application, uri: Uri, name: String): PreparedDoc? {
+        val mime = context.contentResolver.getType(uri)
+        val lower = name.lowercase()
+        val isPdf = mime == "application/pdf" || lower.endsWith(".pdf")
+        val isText = mime?.startsWith("text/") == true ||
+            lower.endsWith(".txt") || lower.endsWith(".md") ||
+            lower.endsWith(".csv") || lower.endsWith(".json")
+        if (!isPdf && !isText) throw IllegalArgumentException("unsupported")
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return null
+            if (isPdf && bytes.size > 12 * 1024 * 1024) {
+                throw IllegalArgumentException("too_big")
+            }
+            val dir = File(context.filesDir, "chat_docs").apply { mkdirs() }
+            val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val file = File(dir, "${System.currentTimeMillis()}_${(0..999999).random()}_$safeName")
+            file.writeBytes(bytes)
+            if (isPdf) {
+                PreparedDoc(
+                    file.absolutePath,
+                    Base64.encodeToString(bytes, Base64.NO_WRAP),
+                    null
+                )
+            } else {
+                PreparedDoc(
+                    file.absolutePath, null,
+                    String(bytes, Charsets.UTF_8).take(60000)
+                )
+            }
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Downscale to max 1024px, save as JPEG, return (file path, base64). */
+    private fun prepareImage(context: Application, uri: Uri): Pair<String, String>? {
+        return try {
+            val input = context.contentResolver.openInputStream(uri) ?: return null
+            val original = input.use { BitmapFactory.decodeStream(it) } ?: return null
+
+            val maxDim = 1024
+            val scale = minOf(1f, maxDim.toFloat() / maxOf(original.width, original.height))
+            val bitmap = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    original,
+                    (original.width * scale).toInt().coerceAtLeast(1),
+                    (original.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else original
+
+            val dir = File(context.filesDir, "chat_images").apply { mkdirs() }
+            val file = File(dir, "img_${System.currentTimeMillis()}_${(0..999999).random()}.jpg")
+            FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out) }
+
+            val bytes = ByteArrayOutputStream()
+                .also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+                .toByteArray()
+            file.absolutePath to Base64.encodeToString(bytes, Base64.NO_WRAP)
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
