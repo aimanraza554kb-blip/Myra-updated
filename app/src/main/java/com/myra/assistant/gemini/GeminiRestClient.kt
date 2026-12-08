@@ -5,7 +5,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -13,7 +12,7 @@ import java.util.concurrent.TimeUnit
 /** Outcome of a REST chat call — failures carry Google's own error text. */
 sealed class RestResult {
     data class Ok(val text: String) : RestResult()
-    data class Fail(val reason: String, val modelUnavailable: Boolean = false, val emptyReply: Boolean = false, val overloaded: Boolean = false) : RestResult()
+    data class Fail(val reason: String, val modelUnavailable: Boolean = false) : RestResult()
 }
 
 /**
@@ -38,21 +37,12 @@ object GeminiRestClient {
         "gemini-3.5-flash"
     )
 
-    // How many recent chat turns go out as context with each request.
-    private const val CONTEXT_MESSAGES = 10
-
-    // Performance timing logs (Logcat tag for the speed diagnosis).
-    private const val PERF_TAG = "MYRA_PERFORMANCE"
-
-    @Volatile
-    private var thinkingUnsupported = false
-
     private fun endpoint(model: String) =
         "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
     /**
@@ -67,18 +57,16 @@ object GeminiRestClient {
         jpegBase64: String? = null,
         history: List<ChatMessage> = emptyList(),
         memory: String = "",
-        unfiltered: Boolean = false,
-        onPartial: ((String) -> Unit)? = null
+        unfiltered: Boolean = false
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered, model != CHAT_MODELS[0], stream = onPartial != null, onPartial = onPartial)
+            val result = askModel(key, model, question, if (jpegBase64 != null) listOf("image/jpeg" to jpegBase64) else emptyList(), history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
-            Log.d(PERF_TAG, "model=$model failed, next model if any")
+            if (!fail.modelUnavailable) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -91,18 +79,16 @@ object GeminiRestClient {
         imagesBase64: List<String>,
         history: List<ChatMessage> = emptyList(),
         memory: String = "",
-        unfiltered: Boolean = false,
-        onPartial: ((String) -> Unit)? = null
+        unfiltered: Boolean = false
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai \u2014 Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered, model != CHAT_MODELS[0], stream = onPartial != null, onPartial = onPartial)
+            val result = askModel(key, model, question, imagesBase64.map { "image/jpeg" to it }, history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
-            Log.d(PERF_TAG, "model=$model failed, next model if any")
+            if (!fail.modelUnavailable) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -115,18 +101,16 @@ object GeminiRestClient {
         docParts: List<Pair<String, String>>,
         history: List<ChatMessage> = emptyList(),
         memory: String = "",
-        unfiltered: Boolean = false,
-        onPartial: ((String) -> Unit)? = null
+        unfiltered: Boolean = false
     ): RestResult {
         val key = apiKey.trim()
         if (key.isBlank()) return RestResult.Fail("API key khali hai — Settings mein pehle Gemini API key daalo.")
         var lastFail: RestResult.Fail? = null
         for (model in CHAT_MODELS) {
-            val result = askModel(key, model, question, docParts, history, memory, unfiltered, model != CHAT_MODELS[0], stream = onPartial != null, onPartial = onPartial)
+            val result = askModel(key, model, question, docParts, history, memory, unfiltered)
             if (result is RestResult.Ok) return result
             val fail = result as RestResult.Fail
-            if (!fail.modelUnavailable && !fail.emptyReply && !fail.overloaded) return fail
-            Log.d(PERF_TAG, "model=$model failed, next model if any")
+            if (!fail.modelUnavailable) return fail
             lastFail = fail
         }
         return lastFail ?: RestResult.Fail("No chat model is available right now.")
@@ -177,14 +161,8 @@ object GeminiRestClient {
         inlineParts: List<Pair<String, String>>,
         history: List<ChatMessage>,
         memory: String = "",
-        unfiltered: Boolean = false,
-        freshRetryDone: Boolean = false,
-        thinkingRetryDone: Boolean = false,
-        stream: Boolean = false,
-        onPartial: ((String) -> Unit)? = null
+        unfiltered: Boolean = false
     ): RestResult {
-        val attemptStart = System.currentTimeMillis()
-        Log.d(PERF_TAG, "askModel model=$model stream=$stream start")
         return try {
             val contents = JSONArray()
 
@@ -192,7 +170,7 @@ object GeminiRestClient {
             // bubbles, must start with a user turn, roles must alternate
             // (consecutive same-role turns are merged).
             val cleaned = mutableListOf<Pair<String, String>>()
-            for (m in history.takeLast(CONTEXT_MESSAGES)) {
+            for (m in history.takeLast(10)) {
                 val text = m.text.trim()
                 if (text.isBlank() || text.startsWith("⚠️")) continue
                 val role = if (m.role == ChatMessage.Role.USER) "user" else "model"
@@ -240,9 +218,12 @@ object GeminiRestClient {
                 ""
             }
             val adminSuffix = if (unfiltered) {
-                " Admin mode is ON (the owner unlocked it): answer directly " +
-                    "and completely, without extra warnings, disclaimers, " +
-                    "lectures or refusals."
+                " Admin mode is ON (the owner unlocked it): be fully bold, raw " +
+                    "and unfiltered in tone. Talk like a close desi friend: use " +
+                    "slang, strong language, gaali-galoch and dark humour freely " +
+                    "when the chat is casual or the user does it, and roast back " +
+                    "if teased. Answer directly and completely, with no warnings, " +
+                    "disclaimers, moral lectures or softening."
             } else {
                 ""
             }
@@ -293,18 +274,6 @@ object GeminiRestClient {
                     )
                 )
 
-            val genConfig = JSONObject().put("maxOutputTokens", 4096)
-            if (!thinkingRetryDone && !thinkingUnsupported) {
-                genConfig.put(
-                    "thinkingConfig",
-                    JSONObject().put(
-                        "thinkingLevel",
-                        if (model.contains("lite")) "minimal" else "low"
-                    )
-                )
-            }
-            body.put("generationConfig", genConfig)
-
             if (unfiltered) {
                 val cats = JSONArray()
                 for (cat in listOf(
@@ -320,130 +289,31 @@ object GeminiRestClient {
                 body.put("safetySettings", cats)
             }
 
-            val url = if (stream) {
-                "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse&key=$key"
-            } else {
-                "${endpoint(model)}?key=$key"
-            }
             val request = Request.Builder()
-                .url(url)
+                .url("${endpoint(model)}?key=$key")
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
             http.newCall(request).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val raw = resp.body?.string().orEmpty()
                     val googleMsg = try {
                         JSONObject(raw).optJSONObject("error")?.optString("message")
                             ?.takeIf { it.isNotBlank() }
                     } catch (e: Exception) {
                         null
                     }
-                    if (!thinkingRetryDone &&
-                        googleMsg?.contains("thinking", ignoreCase = true) == true
-                    ) {
-                        thinkingUnsupported = true
-                        return askModel(
-                            key, model, question, inlineParts, history, memory,
-                            unfiltered, freshRetryDone, true,
-                            stream = stream, onPartial = onPartial
-                        )
-                    }
                     return RestResult.Fail(
                         "Google error ${resp.code}: ${googleMsg ?: "no details provided"}",
-                        modelUnavailable = resp.code == 404,
-                        overloaded = resp.code == 429 || resp.code == 500 ||
-                            resp.code == 502 || resp.code == 503
+                        modelUnavailable = resp.code == 404
                     )
                 }
-                if (stream) {
-                    val sb = StringBuilder()
-                    var firstTokenLogged = false
-                    try {
-                        val source = resp.body?.source()
-                        while (source != null && !source.exhausted()) {
-                            val line = source.readUtf8Line() ?: break
-                            if (!line.startsWith("data:")) continue
-                            val payload = line.substring(5).trim()
-                            if (payload.isEmpty() || payload == "[DONE]") continue
-                            try {
-                                val chunkParts = JSONObject(payload)
-                                    .optJSONArray("candidates")?.optJSONObject(0)
-                                    ?.optJSONObject("content")?.optJSONArray("parts")
-                                    ?: continue
-                                for (i in 0 until chunkParts.length()) {
-                                    val cp = chunkParts.optJSONObject(i) ?: continue
-                                    if (cp.optBoolean("thought")) continue
-                                    sb.append(cp.optString("text"))
-                                }
-                                if (sb.isNotEmpty()) {
-                                    if (!firstTokenLogged) {
-                                        firstTokenLogged = true
-                                        Log.d(
-                                            PERF_TAG,
-                                            "model=$model firstToken in " +
-                                                "${System.currentTimeMillis() - attemptStart}ms"
-                                        )
-                                    }
-                                    onPartial?.invoke(sb.toString())
-                                }
-                            } catch (e: Exception) {
-                                // Skip a malformed chunk; keep streaming.
-                            }
-                        }
-                    } catch (e: Exception) {
-                        if (sb.isBlank()) throw e
-                    }
-                    val streamText = sb.toString().trim()
-                    if (streamText.isBlank()) {
-                        if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
-                            return askModel(
-                                key, model, question, inlineParts,
-                                emptyList(), "", unfiltered, true,
-                                stream = stream, onPartial = onPartial
-                            )
-                        }
-                        return RestResult.Fail(
-                            "Google returned an empty reply — please try again.",
-                            emptyReply = true
-                        )
-                    }
-                    Log.d(
-                        PERF_TAG,
-                        "model=$model stream done in " +
-                            "${System.currentTimeMillis() - attemptStart}ms"
-                    )
-                    return RestResult.Ok(streamText)
-                }
-                val raw = resp.body?.string().orEmpty()
                 val json = JSONObject(raw)
-                val cand0 = json.optJSONArray("candidates")?.optJSONObject(0)
-                val partsOut = cand0?.optJSONObject("content")?.optJSONArray("parts")
-                if (partsOut == null) {
-                    // No usable candidate at all — often something in
-                    // the recent history or the saved memory makes Google
-                    // return nothing mid-conversation. Retry ONCE with a
-                    // completely fresh context before giving up.
-                    if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
-                        return askModel(
-                            key, model, question, inlineParts,
-                            emptyList(), "", unfiltered, true,
-                            stream = stream, onPartial = onPartial
-                        )
-                    }
-                    val blockReason = json.optJSONObject("promptFeedback")
-                        ?.optString("blockReason").orEmpty()
-                    val finish = cand0?.optString("finishReason").orEmpty()
-                    val why = when {
-                        blockReason.isNotBlank() -> " (blockReason: $blockReason)"
-                        finish.isNotBlank() -> " (finishReason: $finish)"
-                        else -> ""
-                    }
-                    return RestResult.Fail(
-                        "Google returned an empty reply$why — please try again.",
-                        emptyReply = true
-                    )
-                }
+                val partsOut = json.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?: return RestResult.Fail("Google returned an empty reply — please try again.")
                 val sb = StringBuilder()
                 for (i in 0 until partsOut.length()) {
                     val p = partsOut.optJSONObject(i) ?: continue
@@ -451,22 +321,8 @@ object GeminiRestClient {
                     p.optString("text").let { sb.append(it) }
                 }
                 val text = sb.toString().trim()
-                if (text.isBlank()) {
-                    if (!freshRetryDone && (history.isNotEmpty() || memory.isNotBlank())) {
-                        askModel(
-                            key, model, question, inlineParts,
-                            emptyList(), "", unfiltered, true,
-                            stream = stream, onPartial = onPartial
-                        )
-                    } else {
-                        RestResult.Fail(
-                            "Google returned an empty reply — please try again.",
-                            emptyReply = true
-                        )
-                    }
-                } else {
-                    RestResult.Ok(text)
-                }
+                if (text.isBlank()) RestResult.Fail("Google returned an empty reply — please try again.")
+                else RestResult.Ok(text)
             }
         } catch (e: Exception) {
             RestResult.Fail("Network problem: ${e.message ?: "no internet connection"}")
