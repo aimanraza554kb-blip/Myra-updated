@@ -52,7 +52,41 @@ object GeminiImageClient {
             // model; a missing model or a busy one is worth a retry.
             if (!fail.modelUnavailable) return fail
         }
-        return lastFail ?: ImageGenResult.Fail("Image nahi ban saki.")
+        // Gemini's free-plan image quota is tiny (and zero for the
+        // Pro image model), so when it runs out the picture is made
+        // by a free keyless service instead of failing outright.
+        val free = generateViaPollinations(prompt)
+        if (free is ImageGenResult.Ok) return free
+        return lastFail ?: free
+    }
+
+    /** Free, no-key image generation (pollinations.ai). */
+    private fun generateViaPollinations(prompt: String): ImageGenResult {
+        val encoded = java.net.URLEncoder.encode(prompt, "UTF-8")
+        val seed = (0..999999).random()
+        val url = "https://image.pollinations.ai/prompt/" + encoded +
+            "?width=1024&height=1024&nologo=true&seed=" + seed
+        val request = Request.Builder().url(url).get().build()
+        return try {
+            http.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    ImageGenResult.Fail("Free image service error ${resp.code}")
+                } else {
+                    val mime = resp.body?.contentType()?.toString()
+                        ?.substringBefore(";") ?: "image/jpeg"
+                    val bytes = resp.body?.bytes()
+                    if (bytes != null && bytes.size > 5000) {
+                        ImageGenResult.Ok(bytes, mime)
+                    } else {
+                        ImageGenResult.Fail(
+                            "Free image service ne khali jawab bheja."
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            ImageGenResult.Fail("Network problem: ${e.message ?: "unknown"}")
+        }
     }
 
     private fun generateWith(
