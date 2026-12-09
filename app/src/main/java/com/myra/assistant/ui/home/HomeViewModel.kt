@@ -342,6 +342,30 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             "generate a picture", "make an image"
         )
         if (contains.any { lower.contains(it) }) return text
+
+        // Mixed Roman Urdu / English requests in any word order:
+        // an image noun plus a "make it" verb anywhere in the
+        // sentence ("ek sher ki tasveer bnao", "mujhe image
+        // chahiye", "photo bana do mujhe") also counts.
+        val tokens = lower.split(Regex("[^a-z]+")).filter { it.isNotBlank() }
+        val nouns = setOf(
+            "image", "photo", "tasveer", "tasvir", "picture", "pic",
+            "wallpaper", "logo", "poster", "sketch"
+        )
+        val verbs = setOf(
+            "bana", "banao", "bnao", "banaao", "banani", "banana",
+            "chahiye", "create", "generate", "make", "draw", "paint",
+            "bhej", "bhejo", "dikhao", "dikha"
+        )
+        if (tokens.any { it in nouns } && tokens.any { it in verbs }) {
+            return text
+        }
+        // Urdu script: a picture word with a make/want word.
+        if (text.contains("تصویر") &&
+            (text.contains("بن") || text.contains("چاہیے"))
+        ) {
+            return text
+        }
         return null
     }
 

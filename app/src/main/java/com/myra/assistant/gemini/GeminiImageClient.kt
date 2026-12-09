@@ -78,7 +78,7 @@ object GeminiImageClient {
         val encoded = Uri.encode(prompt)
         val seed = (0..999999).random()
         val url = "https://image.pollinations.ai/prompt/" + encoded +
-            "?width=1024&height=1024&nologo=true" +
+            "?width=1280&height=1280&nologo=true" +
             "&model=" + model + "&seed=" + seed
         val request = Request.Builder().url(url).get().build()
         return try {
