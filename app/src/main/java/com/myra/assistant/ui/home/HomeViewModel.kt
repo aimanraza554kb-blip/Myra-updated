@@ -155,6 +155,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
+        val imagePrompt = imagePromptFor(trimmed)
+        if (imagePrompt != null) {
+            generateImage(imagePrompt, trimmed)
+            return
+        }
         viewModelScope.launch {
             conversation.add(ChatMessage.Role.USER, trimmed)
             val perfReq = ++perfReqCounter
@@ -299,6 +304,99 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** Delete every chat message (MYRA's memory of the user is kept). */
     fun clearChat() {
         viewModelScope.launch { conversation.clear() }
+    }
+
+    /**
+     * The picture description when a chat message is clearly an
+     * image-generation request ("image banao ...", "tasveer banao
+     * ...", "generate image ...", "draw ..."), or null for ordinary
+     * chat — ordinary messages keep flowing to the text reply path
+     * exactly as before.
+     */
+    private fun imagePromptFor(text: String): String? {
+        val lower = text.lowercase().trim()
+        val prefixes = listOf(
+            "image banao", "image bana", "photo banao", "photo bana",
+            "tasveer banao", "tasveer bana", "picture banao", "pic banao",
+            "generate image", "create image", "make an image",
+            "make image", "image generate", "image of", "draw"
+        )
+        for (p in prefixes) {
+            if (lower == p || lower.startsWith("$p ")) {
+                val rest = text.substring(p.length)
+                    .trim().trimStart(':', '-', ' ').trim()
+                return rest.ifBlank { null }
+            }
+        }
+        val contains = listOf(
+            "ki image banao", "ki photo banao", "ki tasveer banao",
+            "ka image banao", "ki image bana do", "ki photo bana do",
+            "image bana do", "photo bana do", "tasveer bana do",
+            "image bana de", "photo bana de"
+        )
+        if (contains.any { lower.contains(it) }) return text
+        return null
+    }
+
+    /**
+     * Paint the requested picture with Gemini's image model and drop
+     * it into the chat as one of MYRA's photo bubbles (the same
+     * rendering user photos already use). Nothing else in the chat
+     * flow is touched.
+     */
+    private fun generateImage(prompt: String, originalText: String) {
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            conversation.add(ChatMessage.Role.USER, originalText)
+            _chatBusy.value = true
+            try {
+                when (val result = withContext(Dispatchers.IO) {
+                    com.myra.assistant.gemini.GeminiImageClient.generateImage(
+                        settings.apiKey(), prompt
+                    )
+                }) {
+                    is com.myra.assistant.gemini.ImageGenResult.Ok -> {
+                        val saved = withContext(Dispatchers.IO) {
+                            try {
+                                val dir = File(context.filesDir, "chat_images")
+                                    .apply { mkdirs() }
+                                val ext = when (result.mimeType) {
+                                    "image/jpeg" -> "jpg"
+                                    "image/webp" -> "webp"
+                                    else -> "png"
+                                }
+                                val file = File(
+                                    dir,
+                                    "gen_${System.currentTimeMillis()}.$ext"
+                                )
+                                file.writeBytes(result.bytes)
+                                file.absolutePath
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }
+                        if (saved != null) {
+                            conversation.add(
+                                ChatMessage.Role.ASSISTANT, "",
+                                imagePath = saved
+                            )
+                        } else {
+                            conversation.add(
+                                ChatMessage.Role.ASSISTANT,
+                                "⚠️ Image ban gayi thi lekin save nahi ho saki."
+                            )
+                        }
+                    }
+                    is com.myra.assistant.gemini.ImageGenResult.Fail ->
+                        conversation.add(
+                            ChatMessage.Role.ASSISTANT,
+                            "⚠️ ${result.reason}"
+                        )
+                }
+            } finally {
+                _chatBusy.value = false
+            }
+        }
     }
 
     /**
