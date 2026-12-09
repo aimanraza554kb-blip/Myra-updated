@@ -28,6 +28,13 @@ object GeminiImageClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    // The owner's own free Pollinations key, embedded directly at
+    // his instruction (no Settings field). It only unlocks bigger
+    // pictures and skips the anonymous wait — if it ever stops
+    // working, the anonymous flow below still delivers an image.
+    private const val POLLINATIONS_KEY =
+        "sk_tZYlm5YJpxV4fKNsyosvrcLeBQolitFj"
+
     /**
      * The apiKey parameter stays only so the existing chat code
      * does not change — this service needs no key at all.
@@ -37,6 +44,11 @@ object GeminiImageClient {
         if (clean.isBlank()) {
             return ImageGenResult.Fail("Image ke liye description khali hai.")
         }
+
+        // Keyed service first: bigger, clearer pictures and no
+        // per-IP wait. Any failure falls through to anonymous.
+        val keyed = generateViaKeyed(clean)
+        if (keyed is ImageGenResult.Ok) return keyed
 
         // Best quality first. The free service allows roughly one
         // image every 45 seconds per IP, so a 402 (busy) is retried
@@ -69,6 +81,37 @@ object GeminiImageClient {
             )
         }
         return fluxFail ?: turboFail
+    }
+
+    private fun generateViaKeyed(prompt: String): ImageGenResult {
+        val encoded = Uri.encode(prompt)
+        val url = "https://gen.pollinations.ai/image/" + encoded +
+            "?model=flux&width=1280&height=1280"
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer " + POLLINATIONS_KEY)
+            .get()
+            .build()
+        return try {
+            http.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    ImageGenResult.Fail("Keyed image service error ${resp.code}")
+                } else {
+                    val mime = resp.body?.contentType()?.toString()
+                        ?.substringBefore(";") ?: "image/jpeg"
+                    val bytes = resp.body?.bytes()
+                    if (bytes != null && bytes.size > 5000) {
+                        ImageGenResult.Ok(bytes, mime)
+                    } else {
+                        ImageGenResult.Fail(
+                            "Keyed image service ne khali jawab bheja."
+                        )
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            ImageGenResult.Fail("Network problem: ${e.message ?: "unknown"}")
+        }
     }
 
     private fun generateViaPollinations(
