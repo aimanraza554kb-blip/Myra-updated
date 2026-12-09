@@ -319,12 +319,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             "image banao", "image bana", "photo banao", "photo bana",
             "tasveer banao", "tasveer bana", "picture banao", "pic banao",
             "generate image", "create image", "make an image",
-            "make image", "image generate", "image of", "draw"
+            "make image", "image generate", "image of", "draw",
+            "create an image", "generate an image", "create a image",
+            "create a picture", "generate a picture", "make a picture",
+            "create a photo", "generate a photo", "photo of",
+            "picture of", "paint"
         )
         for (p in prefixes) {
             if (lower == p || lower.startsWith("$p ")) {
                 val rest = text.substring(p.length)
                     .trim().trimStart(':', '-', ' ').trim()
+                    .removePrefix("of ").trim()
                 return rest.ifBlank { null }
             }
         }
@@ -332,7 +337,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             "ki image banao", "ki photo banao", "ki tasveer banao",
             "ka image banao", "ki image bana do", "ki photo bana do",
             "image bana do", "photo bana do", "tasveer bana do",
-            "image bana de", "photo bana de"
+            "image bana de", "photo bana de",
+            "create an image", "generate an image", "create a picture",
+            "generate a picture", "make an image"
         )
         if (contains.any { lower.contains(it) }) return text
         return null
