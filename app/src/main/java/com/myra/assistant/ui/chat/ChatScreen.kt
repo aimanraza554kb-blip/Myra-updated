@@ -261,13 +261,12 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xB80B0A12))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.06f))
                         .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
@@ -285,7 +284,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 // Avatar
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .shadow(8.dp, CircleShape)
                         .clip(CircleShape)
                         .background(WebAvatarBrush),
@@ -295,7 +294,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         text = "M",
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 19.sp
+                        fontSize = 17.sp
                     )
                 }
                 Spacer(Modifier.width(11.dp))
@@ -303,7 +302,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                     Text(
                         "MYRA",
                         color = WebText,
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 2.6.sp
                     )
@@ -326,7 +325,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 }
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.06f))
                         .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
@@ -341,10 +340,6 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                     )
                 }
             }
-            Box(
-                Modifier.fillMaxWidth().height(1.dp)
-                    .background(Color.White.copy(alpha = 0.07f))
-            )
 
             if (confirmClear) {
                 androidx.compose.material3.AlertDialog(
