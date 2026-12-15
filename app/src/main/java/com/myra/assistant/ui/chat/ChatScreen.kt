@@ -11,9 +11,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Shape
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +56,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +74,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -90,18 +90,61 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myra.assistant.data.model.ChatMessage
 import com.myra.assistant.data.model.ConnectionState
-import com.myra.assistant.ui.components.ParticleBackground
 import com.myra.assistant.ui.home.HomeViewModel
-import com.myra.assistant.ui.theme.AuroraBrushVertical
-import com.myra.assistant.ui.theme.MyraCyan
-import com.myra.assistant.ui.theme.MyraMint
-import com.myra.assistant.ui.theme.MyraTextFaint
-import com.myra.assistant.ui.theme.MyraTextPrimary
-import com.myra.assistant.ui.theme.MyraTextSecondary
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+// ── Web chat (MYRA web) ke exact design tokens ──────────────────
+// App ka chat section bilkul web jaisa dikhe, is liye rang, gradient
+// aur size web wale hi rakhe hain.
+private val WebBg = Color(0xFF0B0A12)
+private val WebViolet = Color(0xFF8B5CF6)
+private val WebMagenta = Color(0xFFD946EF)
+private val WebCyan = Color(0xFF22D3EE)
+private val WebText = Color(0xFFF4F2FA)
+private val WebDim = Color(0x9EF4F2FA)
+private val WebFaint = Color(0x61F4F2FA)
+private val WebAvatarBrush = Brush.linearGradient(
+    listOf(0f to WebViolet, 0.55f to WebMagenta, 1f to WebCyan)
+)
+private val WebUserBrush = Brush.linearGradient(listOf(WebViolet, WebMagenta))
+
+/** Web wala background: gehra rang + teen naram rang-birange glow. */
+@Composable
+private fun WebGlowBackground() {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().background(WebBg)
+    ) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    listOf(Color(0x478B5CF6), Color.Transparent),
+                    center = Offset(w * 0.15f, -h * 0.05f), radius = w * 0.85f
+                )
+            )
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    listOf(Color(0x2922D3EE), Color.Transparent),
+                    center = Offset(w * 0.90f, 0f), radius = w * 0.80f
+                )
+            )
+        )
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    listOf(Color(0x24D946EF), Color.Transparent),
+                    center = Offset(w * 0.50f, h * 1.15f), radius = w * 1.0f
+                )
+            )
+        )
+    }
+}
 
 @Composable
 fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
@@ -206,83 +249,100 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        ParticleBackground()
+        WebGlowBackground()
 
         Column(
             modifier = Modifier.fillMaxSize()
                 .statusBarsPadding()
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // ── Header ──────────────────────────────────────────────
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // ── Header (web jaisa) ──────────────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xB80B0A12))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
                         .clickable { onBack() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = MyraTextPrimary
+                        tint = WebText,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(11.dp))
                 // Avatar
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(42.dp)
                         .shadow(8.dp, CircleShape)
                         .clip(CircleShape)
-                        .background(AuroraBrushVertical),
+                        .background(WebAvatarBrush),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "M",
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp
+                        fontSize = 19.sp
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("MYRA", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "MYRA",
+                        color = WebText,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.6.sp
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (active) MyraMint else MyraTextFaint)
+                                .background(Color(0xFF34D399))
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (active) statusLabel(state) else "Offline chat — type or send a photo",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MyraTextSecondary
+                            text = if (active) statusLabel(state)
+                            else "Chat — type, send a photo or a document",
+                            fontSize = 12.sp,
+                            color = WebDim
                         )
                     }
                 }
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
                         .clickable { confirmClear = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = "Clear chat",
-                        tint = MyraTextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        tint = WebText,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
+            Box(
+                Modifier.fillMaxWidth().height(1.dp)
+                    .background(Color.White.copy(alpha = 0.07f))
+            )
 
             if (confirmClear) {
                 androidx.compose.material3.AlertDialog(
@@ -307,58 +367,41 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
-
             // ── Messages / empty state ──────────────────────────────
             if (messages.isEmpty()) {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .padding(horizontal = 30.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .shadow(14.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(AuroraBrushVertical),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "M",
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 34.sp
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
                     Text(
-                        "Ask MYRA anything",
-                        style = MaterialTheme.typography.titleMedium
+                        "MYRA",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 3.sp,
+                        style = TextStyle(
+                            brush = Brush.horizontalGradient(
+                                listOf(WebViolet, WebMagenta, WebCyan)
+                            )
+                        )
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "Type a message, or send a photo and ask about it",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MyraTextSecondary
+                        "Assalam o alaikum. Main MYRA hoon — kuch bhi poochein, " +
+                            "photo ya document bhejein, ya koi email likhwana ho " +
+                            "to bas keh dein.",
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        color = WebDim,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
-                    Spacer(Modifier.height(18.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(
-                            onClick = { viewModel.sendChatText("How will my day go? Give me some good advice") },
-                            label = { Text("💡 Give advice") }
-                        )
-                        AssistChip(
-                            onClick = { viewModel.sendChatText("Tell me a fun story") },
-                            label = { Text("📖 Tell a story") }
-                        )
-                    }
                 }
             } else {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)
                 ) {
                     itemsIndexed(messages, key = { _, m -> m.id }) { index, message ->
                         val prev = messages.getOrNull(index - 1)
@@ -396,11 +439,11 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             if (pickedImages.isNotEmpty()) {
                 Surface(
                     color = Color.White.copy(alpha = 0.06f),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp, Color.White.copy(alpha = 0.12f)
                     ),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Row(
@@ -440,7 +483,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                     "Photo ready \u2014 type your question and send"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MyraTextSecondary,
+                                color = WebDim,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = { pickedImages = emptyList() }) {
@@ -455,11 +498,11 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             if (pickedDocs.isNotEmpty()) {
                 Surface(
                     color = Color.White.copy(alpha = 0.06f),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp, Color.White.copy(alpha = 0.12f)
                     ),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         pickedDocs.forEach { (uri, name) ->
@@ -467,14 +510,14 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 Icon(
                                     Icons.Filled.Description,
                                     contentDescription = "Document",
-                                    tint = MyraCyan,
+                                    tint = WebCyan,
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     name,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MyraTextSecondary,
+                                    color = WebDim,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -499,7 +542,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 "Document ready \u2014 type your question and send"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MyraTextFaint
+                            color = WebFaint
                         )
                     }
                 }
@@ -508,23 +551,23 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             // ── Input bar (glass pill) ──────────────────────────────
             Surface(
                 color = Color.White.copy(alpha = 0.06f),
-                shape = RoundedCornerShape(30.dp),
+                shape = RoundedCornerShape(28.dp),
                 border = androidx.compose.foundation.BorderStroke(
-                    1.dp, Color.White.copy(alpha = 0.14f)
+                    1.dp, Color.White.copy(alpha = 0.13f)
                 ),
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(top = 10.dp, bottom = 8.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.08f))
                             .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
@@ -548,7 +591,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 if (pickedDocs.isNotEmpty()) "Ask about the documents…"
                                 else if (pickedImages.isNotEmpty()) "Ask about the photos…"
                                 else "Type a message…",
-                                color = MyraTextFaint
+                                color = WebFaint
                             )
                         },
                         colors = TextFieldDefaults.colors(
@@ -556,9 +599,9 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             unfocusedContainerColor = Color.Transparent,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
-                            focusedTextColor = MyraTextPrimary,
-                            unfocusedTextColor = MyraTextPrimary,
-                            cursorColor = MyraCyan
+                            focusedTextColor = WebText,
+                            unfocusedTextColor = WebText,
+                            cursorColor = WebCyan
                         ),
                         maxLines = 4
                     )
@@ -568,7 +611,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             .size(44.dp)
                             .shadow(8.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(AuroraBrushVertical)
+                            .background(WebUserBrush)
                             .clickable {
                                 if (pickedDocs.isNotEmpty()) {
                                     viewModel.sendDocumentQuestion(pickedDocs, draft)
@@ -623,7 +666,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             Column(
                                 modifier = Modifier
                                     .navigationBarsPadding()
-                                    .padding(vertical = 14.dp)
+                                    .padding(horizontal = 10.dp, vertical = 14.dp)
                             ) {
                                 AttachRow(Icons.Filled.PhotoCamera, "Take a photo") {
                                     showAttachSheet = false
@@ -659,7 +702,7 @@ private fun AttachRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -677,7 +720,7 @@ private fun AttachRow(
             )
         }
         Spacer(Modifier.width(14.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+        Text(label, color = WebText, fontSize = 16.sp)
     }
 }
 
@@ -700,7 +743,7 @@ private fun PickedImagePreview(uri: Uri?) {
             bitmap = bitmap,
             contentDescription = "Selected photo",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
+            modifier = Modifier.size(54.dp).clip(RoundedCornerShape(12.dp))
         )
     }
 }
@@ -721,78 +764,31 @@ private fun MiniAvatar() {
         modifier = Modifier
             .size(26.dp)
             .clip(CircleShape)
-            .background(AuroraBrushVertical),
+            .background(WebAvatarBrush),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "M",
             color = Color.White,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 13.sp
+            fontSize = 12.sp
         )
     }
 }
 
-/**
- * Speech-bubble outline: a rounded rectangle with a small tail spike at
- * the bottom corner (only on the last bubble of a group). The tail zone
- * is reserved inside the shape's height.
- */
-private fun chatBubbleShape(
-    isUser: Boolean,
-    tail: Boolean,
-    r: Float,
-    tailDepth: Float,
-    spikeNear: Float,
-    spikeTip: Float,
-    spikeFar: Float
-): Shape =
-    GenericShape { size, _ ->
-        val w = size.width
-        val h = size.height
-        val depth = if (tail) tailDepth else 0f
-        val bodyBottom = h - depth
-        val radius = minOf(r, bodyBottom / 2f)
-        moveTo(radius, 0f)
-        lineTo(w - radius, 0f)
-        arcTo(Rect(w - 2 * radius, 0f, w, 2 * radius), -90f, 90f, false)
-        lineTo(w, bodyBottom - radius)
-        arcTo(Rect(w - 2 * radius, bodyBottom - 2 * radius, w, bodyBottom), 0f, 90f, false)
-        if (tail && isUser) {
-            lineTo(w - spikeNear, bodyBottom)
-            lineTo(w - spikeTip, h)
-            lineTo(w - spikeFar, bodyBottom)
-        }
-        if (tail && !isUser) {
-            lineTo(spikeFar, bodyBottom)
-            lineTo(spikeTip, h)
-            lineTo(spikeNear, bodyBottom)
-        }
-        lineTo(radius, bodyBottom)
-        arcTo(Rect(0f, bodyBottom - 2 * radius, 2 * radius, bodyBottom), 90f, 90f, false)
-        lineTo(0f, radius)
-        arcTo(Rect(0f, 0f, 2 * radius, 2 * radius), 180f, 90f, false)
-        close()
+/** Web wala bubble: gol konay, neeche wala ek kona chhota (6dp). */
+private fun webBubbleShape(isUser: Boolean): RoundedCornerShape =
+    if (isUser) {
+        RoundedCornerShape(
+            topStart = 20.dp, topEnd = 20.dp,
+            bottomEnd = 6.dp, bottomStart = 20.dp
+        )
+    } else {
+        RoundedCornerShape(
+            topStart = 20.dp, topEnd = 20.dp,
+            bottomEnd = 20.dp, bottomStart = 6.dp
+        )
     }
-
-/** Bubble shape with dp values resolved against the current density. */
-@Composable
-private fun bubbleShape(isUser: Boolean, tail: Boolean): Shape {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    return remember(isUser, tail, density) {
-        with(density) {
-            chatBubbleShape(
-                isUser = isUser,
-                tail = tail,
-                r = 20.dp.toPx(),
-                tailDepth = 6.dp.toPx(),
-                spikeNear = 26.dp.toPx(),
-                spikeTip = 34.dp.toPx(),
-                spikeFar = 42.dp.toPx()
-            )
-        }
-    }
-}
 
 @Composable
 private fun TypingBubble() {
@@ -809,28 +805,25 @@ private fun TypingBubble() {
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             MiniAvatar()
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
             Box(
                 modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.07f), bubbleShape(false, true))
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), bubbleShape(false, true))
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .background(Color.White.copy(alpha = 0.07f), webBubbleShape(false))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), webBubbleShape(false))
+                    .padding(horizontal = 15.dp, vertical = 14.dp)
             ) {
-                val dotColors = listOf(
-                    Color(0xFF8B5CF6), Color(0xFFD946EF), Color(0xFF22D3EE)
-                )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     repeat(3) { i ->
                         val lift = (sin(phase - i * 0.55f) + 1f) / 2f
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .graphicsLayer { translationY = -lift * 5f }
                                 .clip(CircleShape)
-                                .background(dotColors[i])
+                                .background(Color.White.copy(alpha = 0.75f))
                         )
                     }
                 }
@@ -845,7 +838,8 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     val time = remember(message.timestamp) {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp))
     }
-    val shape = bubbleShape(isUser, showTail)
+    val shape = webBubbleShape(isUser)
+    val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * 0.78f).dp
     val bubbleContext = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     fun openDocument(path: String) {
@@ -941,8 +935,8 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
             verticalAlignment = Alignment.Bottom
         ) {
             if (!isUser) {
-                if (showTail) MiniAvatar() else Spacer(Modifier.width(26.dp))
-                Spacer(Modifier.width(8.dp))
+                MiniAvatar()
+                Spacer(Modifier.width(7.dp))
             }
             Box(
                 modifier = Modifier
@@ -950,16 +944,16 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         when {
                             photoSize != null -> Modifier.width((photoSize.first + 8f).dp)
                             bitmaps.size > 1 -> Modifier.width(296.dp)
-                            else -> Modifier.widthIn(max = 320.dp)
+                            else -> Modifier.widthIn(max = maxBubbleWidth)
                         }
                     )
                     .then(
                         if (isUser) {
                             Modifier.shadow(6.dp, shape)
-                                .background(AuroraBrushVertical, shape)
+                                .background(WebUserBrush, shape)
                         } else {
                             Modifier.background(Color.White.copy(alpha = 0.07f), shape)
-                                .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+                                .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
                         }
                     )
                     .pointerInput(message.id) {
@@ -980,7 +974,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
             ) {
                 Column(
                     modifier = Modifier.padding(
-                        horizontal = if (hasPhoto) 4.dp else 14.dp,
+                        horizontal = if (hasPhoto) 4.dp else 13.dp,
                         vertical = if (hasPhoto) 4.dp else 10.dp
                     )
                 ) {
@@ -1078,8 +1072,8 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     if (message.text.isNotBlank()) {
                         MarkdownText(
                             text = message.text,
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyLarge,
+                            color = WebText,
+                            style = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
                             modifier = if (hasPhoto) {
                                 Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             } else {
@@ -1090,9 +1084,9 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     if (!hasPhoto) {
                         Text(
                             text = time,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                            color = Color.White.copy(alpha = 0.65f),
-                            modifier = Modifier.align(Alignment.End).padding(top = 3.dp)
+                            fontSize = 10.sp,
+                            color = if (isUser) Color.White.copy(alpha = 0.55f) else WebFaint,
+                            modifier = Modifier.align(Alignment.End).padding(top = 4.dp)
                         )
                     }
                 }
@@ -1100,7 +1094,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
         }
         if (!isUser && message.text.isNotBlank()) {
             Row(
-                modifier = Modifier.padding(start = 34.dp, top = 2.dp),
+                modifier = Modifier.padding(start = 35.dp, top = 1.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -1112,13 +1106,13 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             bubbleContext, "Copied", android.widget.Toast.LENGTH_SHORT
                         ).show()
                     },
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(29.dp)
                 ) {
                     Icon(
                         Icons.Filled.ContentCopy,
                         contentDescription = "Copy",
                         tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
                 IconButton(
@@ -1133,13 +1127,13 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             android.content.Intent.createChooser(shareIntent, "Share")
                         )
                     },
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(29.dp)
                 ) {
                     Icon(
                         Icons.Filled.Share,
                         contentDescription = "Share",
                         tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
