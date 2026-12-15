@@ -55,6 +55,14 @@ object GeminiRestClient {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    // Streaming replies need a much longer gap between chunks: the model
+    // can pause while thinking, and a 30s read timeout used to cut the
+    // stream mid-sentence, leaving a half reply as the final answer.
+    private val httpStream = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .build()
+
     /**
      * Ask Gemini a question, optionally with a JPEG photo attached.
      * [history] carries earlier chat turns so follow-up questions work.
@@ -196,7 +204,8 @@ object GeminiRestClient {
         thinkingRetryDone: Boolean = false,
         stream: Boolean = false,
         onPartial: ((String) -> Unit)? = null,
-        relaxSafety: Boolean = false
+        relaxSafety: Boolean = false,
+        truncRetryDone: Boolean = false
     ): RestResult {
         val attemptStart = System.currentTimeMillis()
         Log.d(PERF_TAG, "askModel model=$model stream=$stream start")
@@ -392,7 +401,7 @@ object GeminiRestClient {
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            http.newCall(request).execute().use { resp ->
+            (if (stream) httpStream else http).newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty()
                     val googleMsg = try {
@@ -422,6 +431,8 @@ object GeminiRestClient {
                 if (stream) {
                     val sb = StringBuilder()
                     var firstTokenLogged = false
+                    var finishReason = ""
+                    var streamBroke = false
                     try {
                         val source = resp.body?.source()
                         while (source != null && !source.exhausted()) {
@@ -430,8 +441,11 @@ object GeminiRestClient {
                             val payload = line.substring(5).trim()
                             if (payload.isEmpty() || payload == "[DONE]") continue
                             try {
-                                val chunkParts = JSONObject(payload)
+                                val cand = JSONObject(payload)
                                     .optJSONArray("candidates")?.optJSONObject(0)
+                                val fr = cand?.optString("finishReason").orEmpty()
+                                if (fr.isNotBlank()) finishReason = fr
+                                val chunkParts = cand
                                     ?.optJSONObject("content")?.optJSONArray("parts")
                                     ?: continue
                                 for (i in 0 until chunkParts.length()) {
@@ -456,6 +470,10 @@ object GeminiRestClient {
                         }
                     } catch (e: Exception) {
                         if (sb.isBlank()) throw e
+                        // Stream died mid-reply; do not pass the half
+                        // answer off as complete — retry below.
+                        streamBroke = true
+                        Log.d(PERF_TAG, "model=$model stream broke: ${e.message}")
                     }
                     val streamText = sb.toString().trim()
                     if (streamText.isBlank()) {
@@ -470,6 +488,30 @@ object GeminiRestClient {
                             "Google returned an empty reply — please try again.",
                             emptyReply = true
                         )
+                    }
+                    // A clean Gemini stream ends with finishReason STOP
+                    // (MAX_TOKENS means the reply genuinely hit the cap).
+                    // Anything else means the reply was cut off: fetch the
+                    // complete answer once without streaming instead of
+                    // leaving a half reply in the chat.
+                    val truncated = streamBroke ||
+                        (finishReason != "STOP" && finishReason != "MAX_TOKENS")
+                    if (truncated && !truncRetryDone) {
+                        Log.d(
+                            PERF_TAG,
+                            "model=$model stream truncated " +
+                                "(finishReason=$finishReason), retrying full reply"
+                        )
+                        val retry = askModel(
+                            key, model, question, inlineParts, history, memory,
+                            unfiltered, freshRetryDone, thinkingRetryDone,
+                            stream = false, onPartial = null,
+                            relaxSafety = relaxSafety, truncRetryDone = true
+                        )
+                        if (retry is RestResult.Ok) {
+                            onPartial?.invoke(retry.text)
+                            return retry
+                        }
                     }
                     Log.d(
                         PERF_TAG,
