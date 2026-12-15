@@ -316,10 +316,11 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (active) statusLabel(state)
-                            else "Chat — type, send a photo or a document",
+                            text = if (active) statusLabel(state) else "Online",
                             fontSize = 12.sp,
-                            color = WebDim
+                            color = WebDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
