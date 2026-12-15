@@ -107,7 +107,7 @@ private val WebText = Color(0xFFF4F2FA)
 private val WebDim = Color(0x9EF4F2FA)
 private val WebFaint = Color(0x61F4F2FA)
 private val WebAvatarBrush = Brush.linearGradient(
-    listOf(0f to WebViolet, 0.55f to WebMagenta, 1f to WebCyan)
+    0f to WebViolet, 0.55f to WebMagenta, 1f to WebCyan
 )
 private val WebUserBrush = Brush.linearGradient(listOf(WebViolet, WebMagenta))
 
@@ -146,6 +146,7 @@ private fun WebGlowBackground() {
     }
 }
 
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 @Composable
 fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     val messages by viewModel.messages.collectAsStateWithLifecycle()
