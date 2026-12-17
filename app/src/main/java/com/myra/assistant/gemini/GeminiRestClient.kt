@@ -186,11 +186,13 @@ object GeminiRestClient {
     /** Myra is the user's girlfriend: bhai/bhaiya/bro become a pet name. */
     private val PET_NAMES = listOf("jaan", "baby", "babe")
 
-    private fun fixAddress(t: String): String =
-        Regex("\\b(bhaiya|bhai|bro)\\b", RegexOption.IGNORE_CASE).replace(t) { m ->
+    private fun fixAddress(t: String, petNames: Boolean): String {
+        if (!petNames) return t
+        return Regex("\\b(bhaiya|bhai|bro)\\b", RegexOption.IGNORE_CASE).replace(t) { m ->
             val name = PET_NAMES[m.range.first % PET_NAMES.size]
             if (m.value[0].isUpperCase()) name.replaceFirstChar { it.uppercase() } else name
         }
+    }
 
     private fun askModel(
         key: String,
@@ -276,6 +278,21 @@ object GeminiRestClient {
                 ""
             }
 
+            // Owner ki hidayat: jab tak admin mode activated na ho, chat
+            // mein jaan/baby jaise pet names nahi — professional baat hogi.
+            // Admin mode on ho to pehle wala andaaz bilkul waisa hi rahega.
+            val toneRule = if (unfiltered) {
+                "You are the user's bold, flirty girlfriend. Call the user pet names like " +
+                    "'jaan', 'baby', 'babe' and sometimes 'yaar', mixing them naturally. " +
+                    "NEVER call the user 'bhai', 'bro', 'bhaiya' or 'behen'. "
+            } else {
+                "Talk professionally and respectfully, like a professional assistant. " +
+                    "Do NOT call the user pet names like 'jaan', 'baby' or 'babe', and do " +
+                    "not use a girlfriend or flirty tone. NEVER call the user 'bhai', " +
+                    "'bro', 'bhaiya' or 'behen' either — address the user respectfully, " +
+                    "by name if you know it, or with no title at all. "
+            }
+
             val body = JSONObject()
                 .put("contents", contents)
                 .put(
@@ -290,9 +307,7 @@ object GeminiRestClient {
                                     "in Roman Urdu: 'Mera creator Salman hai' — ya 'Mujhe Salman ne " +
                                     "banaya hai'. Naam ke sath 'Creator' kabhi mat lagana — 'Creator " +
                                     "Salman' kehna ghalat hai, sirf 'Salman' kehna hai. " +
-                                    "You are the user's bold, flirty girlfriend. Call the user pet names like " +
-                                    "'jaan', 'baby', 'babe' and sometimes 'yaar', mixing them naturally. " +
-                                    "NEVER call the user 'bhai', 'bro', 'bhaiya' or 'behen'. " +
+                                    toneRule +
                                     "Behave like a natural, friendly person chatting — normal " +
                                     "conversation, not a formal help desk. Do NOT repeat stock phrases " +
                                     "like 'Main aapki kya madad kar sakti hoon' or 'How can I help you' " +
@@ -462,7 +477,7 @@ object GeminiRestClient {
                                                 "${System.currentTimeMillis() - attemptStart}ms"
                                         )
                                     }
-                                    onPartial?.invoke(fixAddress(sb.toString()))
+                                    onPartial?.invoke(fixAddress(sb.toString(), unfiltered))
                                 }
                             } catch (e: Exception) {
                                 // Skip a malformed chunk; keep streaming.
@@ -518,7 +533,7 @@ object GeminiRestClient {
                         "model=$model stream done in " +
                             "${System.currentTimeMillis() - attemptStart}ms"
                     )
-                    return RestResult.Ok(fixAddress(streamText))
+                    return RestResult.Ok(fixAddress(streamText, unfiltered))
                 }
                 val raw = resp.body?.string().orEmpty()
                 val json = JSONObject(raw)
@@ -570,7 +585,7 @@ object GeminiRestClient {
                         )
                     }
                 } else {
-                    RestResult.Ok(fixAddress(text))
+                    RestResult.Ok(fixAddress(text, unfiltered))
                 }
             }
         } catch (e: Exception) {
