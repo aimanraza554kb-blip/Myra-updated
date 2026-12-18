@@ -60,7 +60,8 @@ object GeminiRestClient {
     // stream mid-sentence, leaving a half reply as the final answer.
     private val httpStream = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(90, TimeUnit.SECONDS)
         .build()
 
     /**
@@ -269,7 +270,7 @@ object GeminiRestClient {
         val rss = fetchText("https://www.bing.com/search?format=rss&q=$enc")
         val items = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
             .findAll(rss).map { it.groupValues[1] }.toList()
-        for (item in items.take(6)) {
+        for (item in items.take(5)) {
             val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
                 .find(item)?.groupValues?.get(1).orEmpty()
             val desc = Regex("<description>(.*?)</description>", RegexOption.DOT_MATCHES_ALL)
@@ -282,7 +283,7 @@ object GeminiRestClient {
         }
         // Wikipedia wala result ho to page ka asal text bhi shamil karo —
         // release date jaisi maloomat snippet mein nahi, page mein hoti hai.
-        for (item in items.take(6)) {
+        for (item in items.take(5)) {
             val link = Regex("<link>(.*?)</link>", RegexOption.DOT_MATCHES_ALL)
                 .find(item)?.groupValues?.get(1).orEmpty()
             if (link.contains("wikipedia.org/wiki/")) {
@@ -314,7 +315,7 @@ object GeminiRestClient {
                 .findAll(html).map { it.groupValues[1] }.toList()
             val snippets = Regex("result-snippet'>(.*?)</td>", RegexOption.DOT_MATCHES_ALL)
                 .findAll(html).map { it.groupValues[1] }.toList()
-            for (i in 0 until minOf(6, titles.size)) {
+            for (i in 0 until minOf(5, titles.size)) {
                 out.append("- ").append(cleanHtml(titles[i]))
                 if (i < snippets.size) {
                     out.append(": ").append(cleanHtml(snippets[i]).take(300))
@@ -339,7 +340,8 @@ object GeminiRestClient {
         onPartial: ((String) -> Unit)? = null,
         relaxSafety: Boolean = false,
         truncRetryDone: Boolean = false,
-        searchDone: Boolean = false
+        searchDone: Boolean = false,
+        netRetry: Int = 0
     ): RestResult {
         val attemptStart = System.currentTimeMillis()
         Log.d(PERF_TAG, "askModel model=$model stream=$stream start")
@@ -424,6 +426,18 @@ object GeminiRestClient {
                         "Mention the source name briefly. If sources " +
                         "disagree, say so. If you cannot confirm, say " +
                         "clearly you could not confirm it. Do not guess. " +
+                        "SPEED RULES FOR NEWS AND HEADLINES: for simple " +
+                        "news requests (today's headlines, latest news, " +
+                        "aaj ki khabar) use the search results already " +
+                        "given, do not search again, and reply immediately " +
+                        "with 5 short headlines, one line each, source name " +
+                        "in brackets, no long intro. For other simple " +
+                        "factual questions use at most 1-2 searches; more " +
+                        "only when the user asks to verify a claim or for " +
+                        "deep research. If search fails or returns nothing, " +
+                        "reply: Abhi search nahi ho paa rahi, thori der " +
+                        "baad dobara try karo. Never leave the user waiting " +
+                        "without an answer. " +
                         "Today's date and time (Pakistan): " +
                         java.time.ZonedDateTime.now(
                             java.time.ZoneId.of("Asia/Karachi")
@@ -738,7 +752,7 @@ object GeminiRestClient {
                         var loopBody = JSONObject(body.toString())
                         var loopText = ""
                         var rounds = 0
-                        while (fnCall != null && rounds < 3) {
+                        while (fnCall != null && rounds < 2) {
                             rounds++
                             val query = fnCall.optJSONObject("args")
                                 ?.optString("query").orEmpty()
@@ -1005,7 +1019,28 @@ object GeminiRestClient {
                 }
             }
         } catch (e: Exception) {
-            RestResult.Fail("Network problem: ${e.message ?: "no internet connection"}")
+            val msg = e.message.orEmpty()
+            if (netRetry < 2 &&
+                (msg.contains("Unable to resolve host") ||
+                    e is java.net.UnknownHostException)
+            ) {
+                Log.d(PERF_TAG, "network retry ${netRetry + 1}: $msg")
+                try {
+                    Thread.sleep(1500)
+                } catch (ie: Exception) {
+                }
+                askModel(
+                    key, model, question, inlineParts, history, memory,
+                    unfiltered, freshRetryDone, thinkingRetryDone,
+                    stream = stream, onPartial = onPartial,
+                    relaxSafety = relaxSafety, truncRetryDone = truncRetryDone,
+                    searchDone = searchDone, netRetry = netRetry + 1
+                )
+            } else {
+                RestResult.Fail(
+                    "Network masla hai, internet check karke dobara try karo."
+                )
+            }
         }
     }
 }
