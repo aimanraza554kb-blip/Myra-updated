@@ -551,7 +551,7 @@ object GeminiRestClient {
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            (if (effectiveStream) httpStream else http).newCall(request).execute().use { resp ->
+            (if (effectiveStream || useFunctionSearch) httpStream else http).newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty()
                     val googleMsg = try {
