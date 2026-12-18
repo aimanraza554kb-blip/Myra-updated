@@ -1,6 +1,12 @@
 package com.myra.assistant.ui.chat
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Paint
+import android.graphics.Shader
+import kotlin.random.Random
+import androidx.compose.ui.graphics.ShaderBrush
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -76,7 +82,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.asImageBitmap
@@ -96,54 +101,87 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// ── Web chat (MYRA web) ke exact design tokens ──────────────────
-// App ka chat section bilkul web jaisa dikhe, is liye rang, gradient
-// aur size web wale hi rakhe hain.
-private val WebBg = Color(0xFF0B0A12)
-private val WebViolet = Color(0xFF8B5CF6)
-private val WebMagenta = Color(0xFFD946EF)
-private val WebCyan = Color(0xFF22D3EE)
-private val WebText = Color(0xFFF4F2FA)
-private val WebDim = Color(0x9EF4F2FA)
-private val WebFaint = Color(0x61F4F2FA)
-private val WebAvatarBrush = Brush.linearGradient(
-    0f to WebViolet, 0.55f to WebMagenta, 1f to WebCyan
-)
-private val WebUserBrush = Brush.linearGradient(listOf(WebViolet, WebMagenta))
+// ── Fur theme design tokens ─────────────────────────────────────
+// Chat screen ka fluffy fur look: gehra fur background, cream fur
+// bubbles/buttons, tan fur user bubbles. Fur texture code se banti
+// hai (koi image file nahi), is liye APK size bhi nahi barhta.
+private val FurCreamText = Color(0xFFF6EBD8)
+private val FurCreamDim = Color(0xBFF6EBD8)
+private val FurCreamFaint = Color(0x8CF6EBD8)
+private val FurInk = Color(0xFF2E2417)
+private val FurGold = Color(0xFFD9A94A)
+private val FurPanel = Color(0xE62A2118)
 
-/** Web wala background: gehra rang + teen naram rang-birange glow. */
-@Composable
-private fun WebGlowBackground() {
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(WebBg)
-    ) {
-        val w = constraints.maxWidth.toFloat()
-        val h = constraints.maxHeight.toFloat()
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    listOf(Color(0x478B5CF6), Color.Transparent),
-                    center = Offset(w * 0.15f, -h * 0.05f), radius = w * 0.85f
-                )
-            )
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    listOf(Color(0x2922D3EE), Color.Transparent),
-                    center = Offset(w * 0.90f, 0f), radius = w * 0.80f
-                )
-            )
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    listOf(Color(0x24D946EF), Color.Transparent),
-                    center = Offset(w * 0.50f, h * 1.15f), radius = w * 1.0f
-                )
-            )
-        )
+/**
+ * Ek tile hone wali fur texture banata hai: base rang par hazaron
+ * chhoti naram lakeerein (fur ke reshe), halki si neeche ki taraf
+ * jhuki hui. Kinaron par wrap-around hai taake tile jor nazar na aye.
+ */
+private fun makeFurBrush(base: Int, light: Int, dark: Int, seed: Int): ShaderBrush {
+    val size = 320
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    canvas.drawColor(base)
+    val paint = Paint().apply {
+        isAntiAlias = true
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 1.7f
     }
+    val rnd = Random(seed)
+    repeat(5200) {
+        val x = rnd.nextFloat() * size
+        val y = rnd.nextFloat() * size
+        val len = 6f + rnd.nextFloat() * 9f
+        val tilt = (rnd.nextFloat() - 0.5f) * 5f
+        val shade = rnd.nextFloat()
+        paint.color = when {
+            shade < 0.42f -> light
+            shade < 0.78f -> base
+            else -> dark
+        }
+        paint.alpha = 70 + rnd.nextInt(120)
+        for (dx in intArrayOf(-size, 0, size)) {
+            for (dy in intArrayOf(-size, 0, size)) {
+                canvas.drawLine(x + dx, y + dy, x + dx + tilt, y + dy + len, paint)
+            }
+        }
+    }
+    return ShaderBrush(BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT))
+}
+
+private val FurDarkBrush by lazy {
+    makeFurBrush(0xFF1B1611.toInt(), 0xFF33291D.toInt(), 0xFF0C0906.toInt(), 11)
+}
+private val FurCreamBrush by lazy {
+    makeFurBrush(0xFFF0E2C8.toInt(), 0xFFFFF7E6.toInt(), 0xFFD9C29C.toInt(), 23)
+}
+private val FurTanBrush by lazy {
+    makeFurBrush(0xFFE2BE8F.toInt(), 0xFFF6DDB2.toInt(), 0xFFC2985F.toInt(), 37)
+}
+
+/** Bubble ko phula hua (puffy) dikhane wali halki roshni/saaya parat. */
+private val FurPuffyBrush = Brush.verticalGradient(
+    listOf(
+        Color.White.copy(alpha = 0.38f),
+        Color.Transparent,
+        Color.Black.copy(alpha = 0.14f)
+    )
+)
+
+/** Fur background: gehra fur + kinaron par halka sa andhera (vignette). */
+@Composable
+private fun FurBackground() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FurDarkBrush)
+            .background(
+                Brush.radialGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)),
+                    radius = 1400f
+                )
+            )
+    )
 }
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -250,7 +288,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        WebGlowBackground()
+        FurBackground()
 
         Column(
             modifier = Modifier.fillMaxSize()
@@ -266,42 +304,54 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
+                        .shadow(6.dp, CircleShape)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .background(FurCreamBrush)
+                        .background(FurPuffyBrush)
                         .clickable { onBack() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = WebText,
-                        modifier = Modifier.size(19.dp)
+                        tint = FurInk,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Spacer(Modifier.width(11.dp))
-                // Avatar
+                // Avatar: cream fur ring, andar gehra daira, sunehra M
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(44.dp)
                         .shadow(8.dp, CircleShape)
                         .clip(CircleShape)
-                        .background(WebAvatarBrush),
+                        .background(FurCreamBrush)
+                        .background(FurPuffyBrush)
+                        .padding(4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "M",
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(Color(0xFF17120C))
+                            .border(1.dp, FurGold, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "M",
+                            color = FurGold,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp
+                        )
+                    }
                 }
                 Spacer(Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "MYRA",
-                        color = WebText,
+                        color = FurCreamText,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 2.6.sp
@@ -317,7 +367,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         Text(
                             text = if (active) statusLabel(state) else "Online",
                             fontSize = 12.sp,
-                            color = WebDim,
+                            color = FurCreamDim,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -325,18 +375,19 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 }
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
+                        .shadow(6.dp, CircleShape)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .background(FurCreamBrush)
+                        .background(FurPuffyBrush)
                         .clickable { confirmClear = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = "Clear chat",
-                        tint = WebText,
-                        modifier = Modifier.size(19.dp)
+                        tint = FurInk,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -379,7 +430,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         letterSpacing = 3.sp,
                         style = TextStyle(
                             brush = Brush.horizontalGradient(
-                                listOf(WebViolet, WebMagenta, WebCyan)
+                                listOf(FurCreamText, FurGold, FurCreamText)
                             )
                         )
                     )
@@ -390,7 +441,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             "to bas keh dein.",
                         fontSize = 14.sp,
                         lineHeight = 21.sp,
-                        color = WebDim,
+                        color = FurCreamDim,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
@@ -435,10 +486,10 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             // ── Selected photos preview ─────────────────────────
             if (pickedImages.isNotEmpty()) {
                 Surface(
-                    color = Color.White.copy(alpha = 0.06f),
+                    color = FurPanel,
                     shape = RoundedCornerShape(16.dp),
                     border = androidx.compose.foundation.BorderStroke(
-                        1.dp, Color.White.copy(alpha = 0.12f)
+                        1.dp, FurCreamText.copy(alpha = 0.18f)
                     ),
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)
                 ) {
@@ -480,7 +531,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                     "Photo ready \u2014 type your question and send"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = WebDim,
+                                color = FurCreamDim,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = { pickedImages = emptyList() }) {
@@ -494,10 +545,10 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
             // ── Selected documents preview ──────────────────────
             if (pickedDocs.isNotEmpty()) {
                 Surface(
-                    color = Color.White.copy(alpha = 0.06f),
+                    color = FurPanel,
                     shape = RoundedCornerShape(16.dp),
                     border = androidx.compose.foundation.BorderStroke(
-                        1.dp, Color.White.copy(alpha = 0.12f)
+                        1.dp, FurCreamText.copy(alpha = 0.18f)
                     ),
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)
                 ) {
@@ -507,14 +558,14 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 Icon(
                                     Icons.Filled.Description,
                                     contentDescription = "Document",
-                                    tint = WebCyan,
+                                    tint = FurGold,
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     name,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = WebDim,
+                                    color = FurCreamDim,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -539,24 +590,22 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 "Document ready \u2014 type your question and send"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = WebFaint
+                            color = FurCreamFaint
                         )
                     }
                 }
             }
 
-            // ── Input bar (glass pill) ──────────────────────────────
-            Surface(
-                color = Color.White.copy(alpha = 0.06f),
-                shape = RoundedCornerShape(28.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp, Color.White.copy(alpha = 0.13f)
-                ),
-                shadowElevation = 8.dp,
+            // ── Input bar (cream fur pill) ──────────────────────────
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+                    .shadow(10.dp, RoundedCornerShape(30.dp))
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(FurCreamBrush)
+                    .background(FurPuffyBrush)
             ) {
                 Row(
                     modifier = Modifier.padding(5.dp),
@@ -564,17 +613,18 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
+                            .shadow(5.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .background(FurTanBrush)
+                            .background(FurPuffyBrush)
                             .clickable { showAttachSheet = true },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.Add,
                             contentDescription = "Attach",
-                            tint = Color.White.copy(alpha = 0.9f),
+                            tint = FurInk,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -588,7 +638,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 if (pickedDocs.isNotEmpty()) "Ask about the documents…"
                                 else if (pickedImages.isNotEmpty()) "Ask about the photos…"
                                 else "Type a message…",
-                                color = WebFaint
+                                color = FurInk.copy(alpha = 0.5f)
                             )
                         },
                         colors = TextFieldDefaults.colors(
@@ -596,19 +646,20 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                             unfocusedContainerColor = Color.Transparent,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
-                            focusedTextColor = WebText,
-                            unfocusedTextColor = WebText,
-                            cursorColor = WebCyan
+                            focusedTextColor = FurInk,
+                            unfocusedTextColor = FurInk,
+                            cursorColor = Color(0xFFB07E2E)
                         ),
                         maxLines = 4
                     )
-                    // Send — aurora circle
+                    // Send — tan fur circle
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .shadow(8.dp, CircleShape)
+                            .size(46.dp)
+                            .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(WebUserBrush)
+                            .background(FurTanBrush)
+                            .background(FurPuffyBrush)
                             .clickable {
                                 if (pickedDocs.isNotEmpty()) {
                                     viewModel.sendDocumentQuestion(pickedDocs, draft)
@@ -628,7 +679,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         Icon(
                             Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send",
-                            tint = Color.White,
+                            tint = FurInk,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -651,7 +702,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         Surface(
-                            color = Color(0xFF1E1C26),
+                            color = Color(0xFF241B12),
                             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -704,20 +755,22 @@ private fun AttachRow(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(44.dp)
+                .shadow(5.dp, CircleShape)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f)),
+                .background(FurCreamBrush)
+                .background(FurPuffyBrush),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 contentDescription = label,
-                tint = Color.White.copy(alpha = 0.9f),
+                tint = FurInk,
                 modifier = Modifier.size(21.dp)
             )
         }
         Spacer(Modifier.width(14.dp))
-        Text(label, color = WebText, fontSize = 16.sp)
+        Text(label, color = FurCreamText, fontSize = 16.sp)
     }
 }
 
@@ -759,31 +812,43 @@ private fun statusLabel(state: ConnectionState): String = when (state) {
 private fun MiniAvatar() {
     Box(
         modifier = Modifier
-            .size(26.dp)
+            .size(28.dp)
+            .shadow(4.dp, CircleShape)
             .clip(CircleShape)
-            .background(WebAvatarBrush),
+            .background(FurCreamBrush)
+            .background(FurPuffyBrush)
+            .padding(2.5.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "M",
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 12.sp
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Color(0xFF17120C))
+                .border(0.8.dp, FurGold, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "M",
+                color = FurGold,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 11.sp
+            )
+        }
     }
 }
 
-/** Web wala bubble: gol konay, neeche wala ek kona chhota (6dp). */
-private fun webBubbleShape(isUser: Boolean): RoundedCornerShape =
+/** Fur bubble: boht gol konay, neeche wala ek kona chhota (8dp). */
+private fun furBubbleShape(isUser: Boolean): RoundedCornerShape =
     if (isUser) {
         RoundedCornerShape(
-            topStart = 20.dp, topEnd = 20.dp,
-            bottomEnd = 6.dp, bottomStart = 20.dp
+            topStart = 24.dp, topEnd = 24.dp,
+            bottomEnd = 8.dp, bottomStart = 24.dp
         )
     } else {
         RoundedCornerShape(
-            topStart = 20.dp, topEnd = 20.dp,
-            bottomEnd = 20.dp, bottomStart = 6.dp
+            topStart = 24.dp, topEnd = 24.dp,
+            bottomEnd = 24.dp, bottomStart = 8.dp
         )
     }
 
@@ -805,9 +870,11 @@ private fun TypingBubble() {
             Spacer(Modifier.width(7.dp))
             Box(
                 modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.07f), webBubbleShape(false))
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), webBubbleShape(false))
-                    .padding(horizontal = 15.dp, vertical = 14.dp)
+                    .shadow(6.dp, furBubbleShape(false))
+                    .clip(furBubbleShape(false))
+                    .background(FurCreamBrush)
+                    .background(FurPuffyBrush)
+                    .padding(horizontal = 16.dp, vertical = 15.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -820,7 +887,7 @@ private fun TypingBubble() {
                                 .size(7.dp)
                                 .graphicsLayer { translationY = -lift * 5f }
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.75f))
+                                .background(FurInk.copy(alpha = 0.65f))
                         )
                     }
                 }
@@ -835,7 +902,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
     val time = remember(message.timestamp) {
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.timestamp))
     }
-    val shape = webBubbleShape(isUser)
+    val shape = furBubbleShape(isUser)
     val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * 0.78f).dp
     val bubbleContext = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -944,15 +1011,10 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                             else -> Modifier.widthIn(max = maxBubbleWidth)
                         }
                     )
-                    .then(
-                        if (isUser) {
-                            Modifier.shadow(6.dp, shape)
-                                .background(WebUserBrush, shape)
-                        } else {
-                            Modifier.background(Color.White.copy(alpha = 0.07f), shape)
-                                .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
-                        }
-                    )
+                    .shadow(7.dp, shape)
+                    .clip(shape)
+                    .background(if (isUser) FurTanBrush else FurCreamBrush)
+                    .background(FurPuffyBrush)
                     .pointerInput(message.id) {
                         detectTapGestures(
                             onLongPress = {
@@ -971,8 +1033,8 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
             ) {
                 Column(
                     modifier = Modifier.padding(
-                        horizontal = if (hasPhoto) 4.dp else 13.dp,
-                        vertical = if (hasPhoto) 4.dp else 10.dp
+                        horizontal = if (hasPhoto) 5.dp else 16.dp,
+                        vertical = if (hasPhoto) 5.dp else 12.dp
                     )
                 ) {
                     if (bitmap != null && photoSize != null) {
@@ -982,7 +1044,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                                 .clip(RoundedCornerShape(16.dp))
                                 .border(
                                     1.dp,
-                                    Color.White.copy(alpha = 0.14f),
+                                    FurInk.copy(alpha = 0.15f),
                                     RoundedCornerShape(16.dp)
                                 )
                                 .clickable { fullIndex = 0 }
@@ -1015,7 +1077,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .border(
                                                         1.dp,
-                                                        Color.White.copy(alpha = 0.14f),
+                                                        FurInk.copy(alpha = 0.15f),
                                                         RoundedCornerShape(12.dp)
                                                     )
                                                     .clickable { fullIndex = idx }
@@ -1036,7 +1098,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.Black.copy(alpha = 0.25f))
+                                    .background(FurInk.copy(alpha = 0.10f))
                                     .clickable { openDocument(path) }
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1044,21 +1106,21 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                                 Icon(
                                     Icons.Filled.Description,
                                     contentDescription = "Document",
-                                    tint = Color.White,
+                                    tint = FurInk,
                                     modifier = Modifier.size(28.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(
                                         docNames.getOrNull(i) ?: "Document",
-                                        color = Color.White,
+                                        color = FurInk,
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         "Tap to open",
-                                        color = Color.White.copy(alpha = 0.7f),
+                                        color = FurInk.copy(alpha = 0.65f),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
@@ -1069,7 +1131,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     if (message.text.isNotBlank()) {
                         MarkdownText(
                             text = message.text,
-                            color = WebText,
+                            color = FurInk,
                             style = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
                             modifier = if (hasPhoto) {
                                 Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1082,7 +1144,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         Text(
                             text = time,
                             fontSize = 10.sp,
-                            color = if (isUser) Color.White.copy(alpha = 0.55f) else WebFaint,
+                            color = FurInk.copy(alpha = 0.5f),
                             modifier = Modifier.align(Alignment.End).padding(top = 4.dp)
                         )
                     }
@@ -1108,7 +1170,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     Icon(
                         Icons.Filled.ContentCopy,
                         contentDescription = "Copy",
-                        tint = Color.White.copy(alpha = 0.55f),
+                        tint = FurCreamText.copy(alpha = 0.6f),
                         modifier = Modifier.size(15.dp)
                     )
                 }
@@ -1129,7 +1191,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                     Icon(
                         Icons.Filled.Share,
                         contentDescription = "Share",
-                        tint = Color.White.copy(alpha = 0.55f),
+                        tint = FurCreamText.copy(alpha = 0.6f),
                         modifier = Modifier.size(15.dp)
                     )
                 }
