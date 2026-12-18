@@ -346,26 +346,7 @@ object GeminiRestClient {
                     )
                 )
             }
-            val searchBlock = if (!searchDone && inlineParts.isEmpty() &&
-                !relaxSafety && needsSearch(question)
-            ) {
-                val results = webSearch(question)
-                if (results.isNotBlank()) {
-                    Log.d(PERF_TAG, "web search results injected")
-                    " Live search: tum ne abhi internet par search kiya hai " +
-                        "aur ye taza results mile hain. User ke sawal ka jawab " +
-                        "inhi results se do. Kabhi mat kehna ke tumhare paas " +
-                        "live internet access nahi hai — search ho chuka hai. " +
-                        "Chat history mein agar tum ne pehle kabhi 'live data " +
-                        "nahi' kaha tha to use ignore karo, wo purani baat thi. " +
-                        "Jo number ya maloomat results mein hai wahi batao:\n" +
-                        results
-                } else {
-                    ""
-                }
-            } else {
-                ""
-            }
+            val searchBlock = ""
             parts.put(JSONObject().put("text", pendingUserPrefix + question))
             contents.put(JSONObject().put("role", "user").put("parts", parts))
 
@@ -503,6 +484,45 @@ object GeminiRestClient {
             }
             body.put("generationConfig", genConfig)
 
+            // ChatGPT style searching: model khud faisla karta hai kab
+            // search karna hai — koi trigger list nahi. Jab use taza
+            // maloomat chahiye ho, wo web_search function call karta hai,
+            // app asal search karke results wapas deti hai, phir jawab aata hai.
+            val useFunctionSearch = inlineParts.isEmpty() && !relaxSafety && !searchDone
+            if (useFunctionSearch) {
+                val fn = JSONObject()
+                    .put("name", "web_search")
+                    .put(
+                        "description",
+                        "Search the live internet. Use this whenever the answer " +
+                            "needs current or recent information: news, prices, " +
+                            "rates, weather, scores, release dates, events, or " +
+                            "anything that may have changed. Also use it when " +
+                            "you are not fully sure of a fact."
+                    )
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("type", "OBJECT")
+                            .put(
+                                "properties",
+                                JSONObject().put(
+                                    "query",
+                                    JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "The search query in English")
+                                )
+                            )
+                            .put("required", JSONArray().put("query"))
+                    )
+                body.put(
+                    "tools",
+                    JSONArray().put(
+                        JSONObject().put("functionDeclarations", JSONArray().put(fn))
+                    )
+                )
+            }
+
 
 
             if (unfiltered || relaxSafety) {
@@ -520,7 +540,8 @@ object GeminiRestClient {
                 body.put("safetySettings", cats)
             }
 
-            val url = if (stream) {
+            val effectiveStream = stream && !useFunctionSearch
+            val url = if (effectiveStream) {
                 "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse&key=$key"
             } else {
                 "${endpoint(model)}?key=$key"
@@ -530,7 +551,7 @@ object GeminiRestClient {
                 .post(body.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            (if (stream) httpStream else http).newCall(request).execute().use { resp ->
+            (if (effectiveStream) httpStream else http).newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val raw = resp.body?.string().orEmpty()
                     val googleMsg = try {
@@ -557,7 +578,7 @@ object GeminiRestClient {
                             resp.code == 502 || resp.code == 503
                     )
                 }
-                if (stream) {
+                if (effectiveStream) {
                     val sb = StringBuilder()
                     var firstTokenLogged = false
                     var finishReason = ""
@@ -678,6 +699,81 @@ object GeminiRestClient {
                         emptyReply = true
                     )
                 }
+                // Model ne search manga hai? Asal search karo, results do,
+                // phir final jawab lo — bilkul ChatGPT ki tarah.
+                var fnCall: JSONObject? = null
+                for (i in 0 until partsOut.length()) {
+                    val p = partsOut.optJSONObject(i) ?: continue
+                    val fc = p.optJSONObject("functionCall")
+                    if (fc != null && fc.optString("name") == "web_search") {
+                        fnCall = fc
+                        break
+                    }
+                }
+                if (fnCall != null) {
+                    val query = fnCall.optJSONObject("args")
+                        ?.optString("query").orEmpty().ifBlank { question }
+                    Log.d(PERF_TAG, "model ne search manga: $query")
+                    val results = webSearch(query)
+                    val followBody = JSONObject(body.toString())
+                    val followContents = followBody.getJSONArray("contents")
+                    followContents.put(
+                        JSONObject().put("role", "model").put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("functionCall", fnCall))
+                        )
+                    )
+                    followContents.put(
+                        JSONObject().put("role", "user").put(
+                            "parts",
+                            JSONArray().put(
+                                JSONObject().put(
+                                    "functionResponse",
+                                    JSONObject()
+                                        .put("name", "web_search")
+                                        .put(
+                                            "response",
+                                            JSONObject().put(
+                                                "results",
+                                                results.ifBlank { "No results found." }
+                                            )
+                                        )
+                                )
+                            )
+                        )
+                    )
+                    followBody.remove("tools")
+                    val followReq = Request.Builder()
+                        .url("${endpoint(model)}?key=$key")
+                        .post(
+                            followBody.toString()
+                                .toRequestBody("application/json".toMediaType())
+                        )
+                        .build()
+                    val followText = try {
+                        httpStream.newCall(followReq).execute().use { fr ->
+                            val fj = JSONObject(fr.body?.string().orEmpty())
+                            val fp = fj.optJSONArray("candidates")
+                                ?.optJSONObject(0)?.optJSONObject("content")
+                                ?.optJSONArray("parts")
+                            val fsb = StringBuilder()
+                            if (fp != null) {
+                                for (i in 0 until fp.length()) {
+                                    val p = fp.optJSONObject(i) ?: continue
+                                    if (p.optBoolean("thought")) continue
+                                    fsb.append(p.optString("text"))
+                                }
+                            }
+                            fsb.toString().trim()
+                        }
+                    } catch (e: Exception) {
+                        ""
+                    }
+                    if (followText.isNotBlank()) {
+                        onPartial?.invoke(fixAddress(followText, unfiltered))
+                        return RestResult.Ok(fixAddress(followText, unfiltered))
+                    }
+                }
                 val sb = StringBuilder()
                 for (i in 0 until partsOut.length()) {
                     val p = partsOut.optJSONObject(i) ?: continue
@@ -699,6 +795,7 @@ object GeminiRestClient {
                         )
                     }
                 } else {
+                    onPartial?.invoke(fixAddress(text, unfiltered))
                     RestResult.Ok(fixAddress(text, unfiltered))
                 }
             }
