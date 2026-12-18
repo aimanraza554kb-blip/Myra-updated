@@ -217,38 +217,72 @@ object GeminiRestClient {
         return fuzzy.any { it.containsMatchIn(q) }
     }
 
-    // Asal web search (DuckDuckGo, free, koi key nahi): taza sawal par
-    // results la kar model ko diye jate hain taake jawab live data se aaye.
-    private fun webSearch(query: String): String {
+    // Asal web search: pehle Bing RSS, phir DuckDuckGo. Dollar/currency
+    // sawal par exact live rate bhi free currency API se aata hai.
+    private fun fetchText(url: String): String {
         return try {
-            val url = "https://lite.duckduckgo.com/lite/?q=" +
-                java.net.URLEncoder.encode(query, "UTF-8")
             val req = Request.Builder().url(url)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
                 .build()
-            http.newCall(req).execute().use { resp ->
-                val html = resp.body?.string().orEmpty()
-                val titles = Regex("result-link'>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-                    .findAll(html).map { it.groupValues[1] }.toList()
-                val snippets = Regex("result-snippet'>(.*?)</td>", RegexOption.DOT_MATCHES_ALL)
-                    .findAll(html).map { it.groupValues[1] }.toList()
-                val clean = { s: String ->
-                    s.replace(Regex("<[^>]+>"), " ")
-                        .replace("&amp;", "&").replace("&quot;", "\"")
-                        .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">")
-                        .replace(Regex("\\s+"), " ").trim()
-                }
-                val out = StringBuilder()
-                for (i in 0 until minOf(6, titles.size)) {
-                    out.append("- ").append(clean(titles[i]))
-                    if (i < snippets.size) out.append(": ").append(clean(snippets[i]).take(300))
-                    out.append("\n")
-                }
-                out.toString().trim()
-            }
+            http.newCall(req).execute().use { it.body?.string().orEmpty() }
         } catch (e: Exception) {
             ""
         }
+    }
+
+    private fun cleanHtml(s: String): String =
+        s.replace(Regex("<[^>]+>"), " ")
+            .replace("&amp;", "&").replace("&quot;", "\"")
+            .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">")
+            .replace(Regex("\\s+"), " ").trim()
+
+    private fun webSearch(query: String): String {
+        val out = StringBuilder()
+        val q = query.lowercase()
+        if (q.contains("dollar") || q.contains("usd") ||
+            Regex("d[io]l+ar").containsMatchIn(q)
+        ) {
+            try {
+                val json = JSONObject(fetchText("https://open.er-api.com/v6/latest/USD"))
+                val pkr = json.optJSONObject("rates")?.optDouble("PKR", 0.0) ?: 0.0
+                if (pkr > 0) {
+                    out.append("- Live currency rate: 1 USD = ")
+                        .append(String.format("%.2f", pkr))
+                        .append(" PKR (aaj ka rate, exchangerate-api se)\n")
+                }
+            } catch (e: Exception) {
+            }
+        }
+        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        val rss = fetchText("https://www.bing.com/search?format=rss&q=$enc")
+        val items = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(rss).map { it.groupValues[1] }.toList()
+        for (item in items.take(6)) {
+            val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+                .find(item)?.groupValues?.get(1).orEmpty()
+            val desc = Regex("<description>(.*?)</description>", RegexOption.DOT_MATCHES_ALL)
+                .find(item)?.groupValues?.get(1).orEmpty()
+            if (title.isNotBlank()) {
+                out.append("- ").append(cleanHtml(title))
+                if (desc.isNotBlank()) out.append(": ").append(cleanHtml(desc).take(300))
+                out.append("\n")
+            }
+        }
+        if (items.isEmpty()) {
+            val html = fetchText("https://lite.duckduckgo.com/lite/?q=$enc")
+            val titles = Regex("result-link'>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
+                .findAll(html).map { it.groupValues[1] }.toList()
+            val snippets = Regex("result-snippet'>(.*?)</td>", RegexOption.DOT_MATCHES_ALL)
+                .findAll(html).map { it.groupValues[1] }.toList()
+            for (i in 0 until minOf(6, titles.size)) {
+                out.append("- ").append(cleanHtml(titles[i]))
+                if (i < snippets.size) {
+                    out.append(": ").append(cleanHtml(snippets[i]).take(300))
+                }
+                out.append("\n")
+            }
+        }
+        return out.toString().trim()
     }
 
     private fun askModel(
