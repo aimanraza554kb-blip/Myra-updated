@@ -352,18 +352,21 @@ object GeminiRestClient {
                 val results = webSearch(question)
                 if (results.isNotBlank()) {
                     Log.d(PERF_TAG, "web search results injected")
-                    "\n\n[Live web search results — inhi se jawab do, ye taza " +
-                        "maloomat hai. 'Mere paas live data nahi' mat kehna; jo " +
-                        "results mein hai wahi batao, aur agar exact number " +
-                        "results mein na ho to qareebi maloomat de kar saaf " +
-                        "batao ke ye search se mila hai:\n" + results + "]"
+                    " Live search: tum ne abhi internet par search kiya hai " +
+                        "aur ye taza results mile hain. User ke sawal ka jawab " +
+                        "inhi results se do. Kabhi mat kehna ke tumhare paas " +
+                        "live internet access nahi hai — search ho chuka hai. " +
+                        "Chat history mein agar tum ne pehle kabhi 'live data " +
+                        "nahi' kaha tha to use ignore karo, wo purani baat thi. " +
+                        "Jo number ya maloomat results mein hai wahi batao:\n" +
+                        results
                 } else {
                     ""
                 }
             } else {
                 ""
             }
-            parts.put(JSONObject().put("text", pendingUserPrefix + question + searchBlock))
+            parts.put(JSONObject().put("text", pendingUserPrefix + question))
             contents.put(JSONObject().put("role", "user").put("parts", parts))
 
             val memorySuffix = if (memory.isNotBlank()) {
@@ -482,7 +485,7 @@ object GeminiRestClient {
                                     "avoid repeating yourself, and give practical answers instead of " +
                                     "generic advice. Structure longer answers with plain numbered lines " +
                                     "and short paragraphs only, keeping the plain-text formatting rules " +
-                                    "above." + memorySuffix + adminSuffix
+                                    "above." + memorySuffix + adminSuffix + searchBlock
                             )
                         )
                     )
@@ -500,15 +503,7 @@ object GeminiRestClient {
             }
             body.put("generationConfig", genConfig)
 
-            val useSearch = !searchDone && inlineParts.isEmpty() &&
-                !relaxSafety && needsSearch(question)
-            if (useSearch) {
-                body.put(
-                    "tools",
-                    JSONArray().put(JSONObject().put("google_search", JSONObject()))
-                )
-                Log.d(PERF_TAG, "search grounding ON for this question")
-            }
+
 
             if (unfiltered || relaxSafety) {
                 val cats = JSONArray()
@@ -553,15 +548,6 @@ object GeminiRestClient {
                             unfiltered, freshRetryDone, true,
                             stream = stream, onPartial = onPartial,
                             relaxSafety = relaxSafety
-                        )
-                    }
-                    if (useSearch) {
-                        Log.d(PERF_TAG, "search grounding fail (${resp.code}), baghair search retry")
-                        return askModel(
-                            key, model, question, inlineParts, history, memory,
-                            unfiltered, freshRetryDone, thinkingRetryDone,
-                            stream = stream, onPartial = onPartial,
-                            relaxSafety = relaxSafety, searchDone = true
                         )
                     }
                     return RestResult.Fail(
