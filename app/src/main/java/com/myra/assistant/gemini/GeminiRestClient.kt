@@ -55,6 +55,13 @@ object GeminiRestClient {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    // Search fetches must never stall a chat: short hard limits.
+    private val httpSearch = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .build()
+
     // Streaming replies need a much longer gap between chunks: the model
     // can pause while thinking, and a 30s read timeout used to cut the
     // stream mid-sentence, leaving a half reply as the final answer.
@@ -201,7 +208,7 @@ object GeminiRestClient {
     private fun needsSearch(question: String): Boolean {
         val q = question.lowercase()
         val words = listOf(
-            "search", "google kar", "google kro", "internet par", "online dekho",
+            "headline", "headlines", "breaking", "ajki", "aj ki", "search", "google kar", "google kro", "internet par", "online dekho",
             "aaj", "today", "abhi", "latest", "news", "khabar", "khabren",
             "price", "qeemat", "rate", "dollar", "gold", "sona", "petrol",
             "weather", "mausam", "temperature", "score", "match", "cricket",
@@ -225,7 +232,7 @@ object GeminiRestClient {
             val req = Request.Builder().url(url)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
                 .build()
-            http.newCall(req).execute().use { it.body?.string().orEmpty() }
+            httpSearch.newCall(req).execute().use { it.body?.string().orEmpty() }
         } catch (e: Exception) {
             ""
         }
@@ -237,7 +244,73 @@ object GeminiRestClient {
             .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">")
             .replace(Regex("\\s+"), " ").trim()
 
-    private fun webSearch(query: String): String {
+    private val NEWS_WORDS = Regex(
+        "\\b(headlines?|news|khabar|khabren|khabrein|breaking)\\b"
+    )
+    private val NEWS_NOISE = setOf(
+        "headline", "headlines", "news", "khabar", "khabren", "khabrein",
+        "breaking", "today", "todays", "aaj", "ajki", "aj", "latest", "top",
+        "ki", "ka", "ke", "ko", "btao", "batao", "bta", "kya", "hai", "hain",
+        "mujhe", "yar", "yaar", "aby", "abe", "please", "zara", "thori",
+        "thora", "detail", "mein", "meim", "me", "ab", "abhi", "pakistan",
+        "the", "of", "in", "and", "what", "are", "is", "tell", "me", "now"
+    )
+
+    /** Real search entry point used by both the pre-search and the tool loop. */
+    private fun webSearch(query: String, detail: Boolean = false): String {
+        val lower = query.lowercase()
+        if (!detail && NEWS_WORDS.containsMatchIn(lower)) {
+            val news = newsSearch(lower)
+            if (news.isNotBlank()) return news
+        }
+        return bingSearch(query, detail)
+    }
+
+    /** Google News RSS: real, dated headlines with the outlet name. */
+    private fun newsSearch(lowerQuery: String): String {
+        val topic = lowerQuery.replace(Regex("[^a-z0-9 ]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() && it !in NEWS_NOISE }
+            .joinToString(" ")
+        val base = "hl=en-PK&gl=PK&ceid=PK:en"
+        val url = if (topic.isBlank()) {
+            "https://news.google.com/rss?$base"
+        } else {
+            val q = java.net.URLEncoder.encode("$topic news when:2d", "UTF-8")
+            "https://news.google.com/rss/search?q=$q&$base"
+        }
+        val rss = fetchText(url)
+        val items = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
+            .findAll(rss).map { it.groupValues[1] }.toList()
+        val out = StringBuilder()
+        for (item in items.take(8)) {
+            val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+                .find(item)?.groupValues?.get(1).orEmpty()
+            val date = Regex("<pubDate>(.*?)</pubDate>")
+                .find(item)?.groupValues?.get(1).orEmpty()
+            if (title.isNotBlank()) {
+                out.append("- ").append(cleanHtml(title))
+                if (date.isNotBlank()) out.append(" [").append(date).append("]")
+                out.append("\n")
+            }
+        }
+        return out.toString().trim()
+    }
+
+    /** Download a page and keep only its readable paragraph text. */
+    private fun readPage(url: String): String {
+        val html = fetchText(url)
+        if (html.isBlank()) return ""
+        val body = html
+            .replace(Regex("(?is)<(script|style|nav|footer|header)[^>]*>.*?</\\1>"), " ")
+        val paras = Regex("(?is)<p[^>]*>(.*?)</p>").findAll(body)
+            .map { cleanHtml(it.groupValues[1]) }
+            .filter { it.length > 40 }
+            .toList()
+        return paras.joinToString(" ").take(2000)
+    }
+
+    private fun bingSearch(query: String, detail: Boolean = false): String {
         val out = StringBuilder()
         val q = query.lowercase()
         if (q.contains("dollar") || q.contains("usd") ||
@@ -307,6 +380,21 @@ object GeminiRestClient {
                 } catch (e: Exception) {
                 }
                 break
+            }
+        }
+        if (detail) {
+            var read = 0
+            for (item in items.take(4)) {
+                if (read >= 2) break
+                val link = Regex("<link>(.*?)</link>", RegexOption.DOT_MATCHES_ALL)
+                    .find(item)?.groupValues?.get(1).orEmpty().trim()
+                if (!link.startsWith("http") || link.contains("wikipedia.org")) continue
+                val text = readPage(link)
+                if (text.length > 200) {
+                    out.append("- Article text (").append(link).append("): ")
+                        .append(text).append("\n")
+                    read++
+                }
             }
         }
         if (items.isEmpty()) {
@@ -389,78 +477,54 @@ object GeminiRestClient {
                 )
             }
             val searchBlock = if (!searchDone && inlineParts.isEmpty() && !relaxSafety) {
-                val results = webSearch(question)
-                if (results.isNotBlank()) {
-                    Log.d(PERF_TAG, "pre-search results injected")
-                    " WEB SEARCH AND CURRENT INFORMATION RULES: These rules " +
-                        "are added on top of your existing persona and " +
-                        "instructions. They do not replace or override them. " +
-                        "Keep your personality, tone, language style and all " +
-                        "other rules exactly as they are. " +
-                        "1. YOUR KNOWLEDGE IS OUTDATED: your training data has " +
-                        "a cutoff. Never treat your own memory as final for " +
-                        "anything that can change. If a search result " +
-                        "conflicts with what you remember, the search result " +
-                        "wins. " +
-                        "2. YOU HAVE A WEB SEARCH TOOL, SO USE IT: call " +
-                        "web_search BEFORE answering whenever the question " +
-                        "involves any person, company, organization or " +
-                        "current holder of a position; news, events, sports, " +
-                        "scores, elections, prices, weather, releases; " +
-                        "anything related to 2025, 2026 or later; a product, " +
-                        "app, software, model or version you do not clearly " +
-                        "recognize; a claim the user wants verified; or " +
-                        "anything that may have changed since your training. " +
-                        "If unsure whether to search, search. Never answer " +
-                        "these from memory alone. Search results from an " +
-                        "automatic search are also given below — use them, " +
-                        "and call web_search again if they are not enough. " +
-                        "3. HOW TO SEARCH: short specific queries (2-6 " +
-                        "words), exact names from the user message, add the " +
-                        "current year for recent information, search again " +
-                        "with different words if results are thin. " +
-                        "4. HOW TO ANSWER: base the answer on search " +
-                        "results even if they contradict your memory. Never " +
-                        "call something fake or impossible before searching. " +
-                        "An event dated before today is NOT a future event. " +
-                        "Mention the source name briefly. If sources " +
-                        "disagree, say so. If you cannot confirm, say " +
-                        "clearly you could not confirm it. Do not guess. " +
-                        "SPEED RULES FOR NEWS AND HEADLINES: for simple " +
-                        "news requests (today's headlines, latest news, " +
-                        "aaj ki khabar) use the search results already " +
-                        "given, do not search again, and reply immediately " +
-                        "with 5 short headlines, one line each, source name " +
-                        "in brackets, no long intro. For other simple " +
-                        "factual questions use at most 1-2 searches; more " +
-                        "only when the user asks to verify a claim or for " +
-                        "deep research. If search fails or returns nothing, " +
-                        "reply: Abhi search nahi ho paa rahi, thori der " +
-                        "baad dobara try karo. Never leave the user waiting " +
-                        "without an answer. " +
-                        "Today's date and time (Pakistan): " +
-                        java.time.ZonedDateTime.now(
-                            java.time.ZoneId.of("Asia/Karachi")
-                        ).format(
-                            java.time.format.DateTimeFormatter.ofPattern(
-                                "EEEE, d MMMM yyyy, h:mm a"
-                            )
-                        ) +
-                        ". Jab koi tareekh ya waqt poochhe to Pakistan ke " +
-                        "hisab se batao." +
-                        " Live search: tum ne abhi internet par search kiya hai " +
-                        "aur ye taza results mile hain. Agar sawal ka jawab " +
-                        "inhi results se milta hai to inhi se do. Kabhi mat " +
-                        "kehna ke tumhare paas live internet access nahi hai. " +
-                        "Results tumhari purani yaad se zyada sahi hain — " +
-                        "agar dono mein farq ho to hamesha results wali " +
-                        "maloomat batao, purani date ya purana number kabhi " +
-                        "mat do. " +
-                        "Agar results sawal se mutaliq nahi hain to unhein " +
-                        "ignore karke normal jawab do:\n" + results
-                } else {
-                    ""
-                }
+                val results = if (needsSearch(question)) webSearch(question) else ""
+                val nowPk = java.time.ZonedDateTime.now(
+                    java.time.ZoneId.of("Asia/Karachi")
+                ).format(
+                    java.time.format.DateTimeFormatter.ofPattern(
+                        "EEEE, d MMMM yyyy, h:mm a"
+                    )
+                )
+                " WEB SEARCH AND CURRENT INFORMATION RULES (added on top of " +
+                    "your persona; keep your personality, tone and language " +
+                    "style exactly as they are). Today's date and time " +
+                    "(Pakistan): " + nowPk + ". For any date or time question " +
+                    "answer in Pakistan time. " +
+                    "1. Your training knowledge is outdated. For news, people, " +
+                    "positions, prices, scores, weather, releases, anything " +
+                    "about 2025 or 2026, anything the user wants verified, or " +
+                    "anything you do not recognize, call web_search BEFORE " +
+                    "answering. If unsure, search. Never say you have no " +
+                    "internet access. " +
+                    "2. Search with a short specific English query (2-6 words) " +
+                    "using the exact names from the user. One search for " +
+                    "simple questions, at most 2-3 for hard ones. " +
+                    "3. HEADLINES: results are real dated headlines. Give 5 " +
+                    "specific headlines, one line each, with the source name " +
+                    "in brackets, copying the real content (who, what, where). " +
+                    "Never write vague filler lines like weather update or " +
+                    "economy news. " +
+                    "4. DETAIL: when the user asks for more detail about a " +
+                    "headline or news item, call web_search with that " +
+                    "headline's own key words and detail=true, then explain " +
+                    "in 4-6 lines with real facts (names, numbers, places, " +
+                    "what happened, why it matters). Never describe the news " +
+                    "channel itself instead of the story. " +
+                    "5. Base the answer on results even if they contradict " +
+                    "your memory. Never call something fake or impossible " +
+                    "before searching. An event dated before today is not a " +
+                    "future event. Mention the source name briefly. If " +
+                    "sources disagree, say so. If you cannot confirm, say: " +
+                    "Mujhe pakka confirm nahi ho saka. Never invent " +
+                    "headlines or facts. " +
+                    "6. If search fails or returns nothing: Abhi search nahi " +
+                    "ho paa rahi, thori der baad dobara try karo." +
+                    (if (results.isNotBlank()) {
+                        Log.d(PERF_TAG, "pre-search results injected")
+                        " Live search results just fetched from the internet " +
+                            "(use them if they answer the question, otherwise " +
+                            "ignore them):\n" + results
+                    } else "")
             } else {
                 ""
             }
@@ -613,7 +677,9 @@ object GeminiRestClient {
                         "description",
                         "Search the internet for current information. Use " +
                             "for any news, person, event, price, release, or " +
-                            "anything uncertain or that may have changed."
+                            "anything uncertain or that may have changed. " +
+                            "Set detail=true to also read the full text of the " +
+                            "top articles when the user wants more detail."
                     )
                     .put(
                         "parameters",
@@ -626,6 +692,11 @@ object GeminiRestClient {
                                     JSONObject()
                                         .put("type", "STRING")
                                         .put("description", "The search query in English")
+                                ).put(
+                                    "detail",
+                                    JSONObject()
+                                        .put("type", "BOOLEAN")
+                                        .put("description", "true to read full article text for a detailed answer")
                                 )
                             )
                             .put("required", JSONArray().put("query"))
@@ -699,6 +770,7 @@ object GeminiRestClient {
                     var finishReason = ""
                     var streamBroke = false
                     var streamFnCall: JSONObject? = null
+                    var streamFnPart: JSONObject? = null
                     try {
                         val source = resp.body?.source()
                         while (source != null && !source.exhausted()) {
@@ -722,6 +794,7 @@ object GeminiRestClient {
                                         fc.optString("name") == "web_search"
                                     ) {
                                         streamFnCall = fc
+                                        streamFnPart = cp
                                     }
                                     sb.append(cp.optString("text"))
                                 }
@@ -749,22 +822,28 @@ object GeminiRestClient {
                     }
                     if (streamFnCall != null && sb.isBlank()) {
                         var fnCall = streamFnCall
+                        var fnPartLoop: JSONObject? = streamFnPart
                         var loopBody = JSONObject(body.toString())
                         var loopText = ""
                         var rounds = 0
-                        while (fnCall != null && rounds < 2) {
+                        while (fnCall != null && rounds < 3) {
                             rounds++
                             val query = fnCall.optJSONObject("args")
                                 ?.optString("query").orEmpty()
                                 .ifBlank { question }
                             Log.d(PERF_TAG, "tool loop search: $query")
-                            val results = webSearch(query)
+                            val results = webSearch(
+                                query,
+                                fnCall.optJSONObject("args")
+                                    ?.optBoolean("detail", false) == true
+                            )
                             val lc = loopBody.getJSONArray("contents")
                             lc.put(
                                 JSONObject().put("role", "model").put(
                                     "parts",
                                     JSONArray().put(
-                                        JSONObject().put("functionCall", fnCall)
+                                        fnPartLoop
+                                            ?: JSONObject().put("functionCall", fnCall)
                                     )
                                 )
                             )
@@ -790,6 +869,7 @@ object GeminiRestClient {
                                 )
                             )
                             fnCall = null
+                            fnPartLoop = null
                             try {
                                 val loopReq = Request.Builder()
                                     .url("${endpoint(model)}?key=$key")
@@ -801,9 +881,14 @@ object GeminiRestClient {
                                     .build()
                                 httpStream.newCall(loopReq).execute()
                                     .use { lr ->
-                                        val lj = JSONObject(
-                                            lr.body?.string().orEmpty()
-                                        )
+                                        val rawLoop = lr.body?.string().orEmpty()
+                                        if (!lr.isSuccessful) {
+                                            Log.d(
+                                                PERF_TAG,
+                                                "tool loop HTTP ${lr.code}: ${rawLoop.take(300)}"
+                                            )
+                                        }
+                                        val lj = JSONObject(rawLoop)
                                         val lp = lj
                                             .optJSONArray("candidates")
                                             ?.optJSONObject(0)
@@ -825,6 +910,7 @@ object GeminiRestClient {
                                                     "web_search"
                                                 ) {
                                                     fnCall = fc2
+                                                    fnPartLoop = p
                                                 }
                                                 lsb.append(p.optString("text"))
                                             }
@@ -921,11 +1007,13 @@ object GeminiRestClient {
                 // Model ne search manga hai? Asal search karo, results do,
                 // phir final jawab lo — bilkul ChatGPT ki tarah.
                 var fnCall: JSONObject? = null
+                var fnPartOnce: JSONObject? = null
                 for (i in 0 until partsOut.length()) {
                     val p = partsOut.optJSONObject(i) ?: continue
                     val fc = p.optJSONObject("functionCall")
                     if (fc != null && fc.optString("name") == "web_search") {
                         fnCall = fc
+                        fnPartOnce = p
                         break
                     }
                 }
@@ -933,13 +1021,19 @@ object GeminiRestClient {
                     val query = fnCall.optJSONObject("args")
                         ?.optString("query").orEmpty().ifBlank { question }
                     Log.d(PERF_TAG, "model ne search manga: $query")
-                    val results = webSearch(query)
+                    val results = webSearch(
+                        query,
+                        fnCall.optJSONObject("args")
+                            ?.optBoolean("detail", false) == true
+                    )
                     val followBody = JSONObject(body.toString())
                     val followContents = followBody.getJSONArray("contents")
                     followContents.put(
                         JSONObject().put("role", "model").put(
                             "parts",
-                            JSONArray().put(JSONObject().put("functionCall", fnCall))
+                            JSONArray().put(
+                                fnPartOnce ?: JSONObject().put("functionCall", fnCall)
+                            )
                         )
                     )
                     followContents.put(
@@ -1037,9 +1131,19 @@ object GeminiRestClient {
                     searchDone = searchDone, netRetry = netRetry + 1
                 )
             } else {
-                RestResult.Fail(
-                    "Network masla hai, internet check karke dobara try karo."
-                )
+                Log.d(PERF_TAG, "askModel failed: ${e.javaClass.simpleName}: $msg")
+                val friendly = when {
+                    e is java.net.SocketTimeoutException ||
+                        e is java.io.InterruptedIOException ||
+                        msg.contains("timeout", ignoreCase = true) ->
+                        "Jawab aane mein zyada der lag gayi, dobara try karo."
+                    e is java.net.UnknownHostException ||
+                        e is java.net.ConnectException ->
+                        "Network masla hai, internet check karke dobara try karo."
+                    else ->
+                        "Kuch masla aaya (${e.javaClass.simpleName}: ${msg.take(120)}), dobara try karo."
+                }
+                RestResult.Fail(friendly)
             }
         }
     }
