@@ -217,7 +217,7 @@ object GeminiRestClient {
         return fuzzy.any { it.containsMatchIn(q) }
     }
 
-    // Asal web search: pehle Bing RSS, phir DuckDuckGo. Dollar/currency
+    // Asal web search (build 195): pehle Bing RSS, phir DuckDuckGo. Dollar/currency
     // sawal par exact live rate bhi free currency API se aata hai.
     private fun fetchText(url: String): String {
         return try {
