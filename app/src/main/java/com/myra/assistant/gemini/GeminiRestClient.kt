@@ -346,7 +346,22 @@ object GeminiRestClient {
                     )
                 )
             }
-            val searchBlock = ""
+            val searchBlock = if (!searchDone && inlineParts.isEmpty() && !relaxSafety) {
+                val results = webSearch(question)
+                if (results.isNotBlank()) {
+                    Log.d(PERF_TAG, "pre-search results injected")
+                    " Live search: tum ne abhi internet par search kiya hai " +
+                        "aur ye taza results mile hain. Agar sawal ka jawab " +
+                        "inhi results se milta hai to inhi se do. Kabhi mat " +
+                        "kehna ke tumhare paas live internet access nahi hai. " +
+                        "Agar results sawal se mutaliq nahi hain to unhein " +
+                        "ignore karke normal jawab do:\n" + results
+                } else {
+                    ""
+                }
+            } else {
+                ""
+            }
             parts.put(JSONObject().put("text", pendingUserPrefix + question))
             contents.put(JSONObject().put("role", "user").put("parts", parts))
 
@@ -488,7 +503,7 @@ object GeminiRestClient {
             // search karna hai — koi trigger list nahi. Jab use taza
             // maloomat chahiye ho, wo web_search function call karta hai,
             // app asal search karke results wapas deti hai, phir jawab aata hai.
-            val useFunctionSearch = inlineParts.isEmpty() && !relaxSafety && !searchDone
+            val useFunctionSearch = false
             if (useFunctionSearch) {
                 val fn = JSONObject()
                     .put("name", "web_search")
