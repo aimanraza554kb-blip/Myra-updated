@@ -272,7 +272,7 @@ fun HomeScreen(
                     Icon(
                         if (active) Icons.Filled.Stop else Icons.Filled.Mic,
                         contentDescription = if (active) "Stop" else "Start MYRA",
-                        tint = Color.White,
+                        tint = Color(0xFF2E2417),
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -310,18 +310,18 @@ fun HomeScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Chat, contentDescription = null, tint = Color.White)
+                    Icon(Icons.Filled.Chat, contentDescription = null, tint = Color(0xFF2E2417))
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
                             text = "Chat with MYRA",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+                            color = Color(0xFF2E2417)
                         )
                         Text(
                             text = "Type a message or send a photo",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f)
+                            color = Color(0xFF2E2417).copy(alpha = 0.75f)
                         )
                     }
                 }

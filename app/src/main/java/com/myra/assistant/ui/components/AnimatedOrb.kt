@@ -134,7 +134,7 @@ fun AnimatedOrb(
         // Inner depth — darker heart
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF1B1040).copy(alpha = 0.55f), Color.Transparent),
+                colors = listOf(Color(0xFF2A2118).copy(alpha = 0.55f), Color.Transparent),
                 center = center,
                 radius = pulse * 0.95f
             ),

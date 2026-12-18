@@ -1,6 +1,7 @@
 package com.myra.assistant.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.myra.assistant.ui.theme.FurPanelBrush
+import com.myra.assistant.ui.theme.FurPuffyBrush
 
 /**
  * Premium glass container: deep translucent fill, a border that fades
@@ -23,7 +26,7 @@ fun GlassCard(
 ) {
     Surface(
         modifier = modifier,
-        color = Color.White.copy(alpha = 0.055f),
+        color = Color.Transparent,
         shape = RoundedCornerShape(28.dp),
         border = BorderStroke(
             1.dp,
@@ -37,6 +40,11 @@ fun GlassCard(
         shadowElevation = 10.dp,
         tonalElevation = 0.dp
     ) {
-        Box(modifier = Modifier.padding(20.dp)) { content() }
+        Box(
+            modifier = Modifier
+                .background(FurPanelBrush)
+                .background(FurPuffyBrush)
+                .padding(20.dp)
+        ) { content() }
     }
 }

@@ -641,14 +641,15 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 color = FurInk.copy(alpha = 0.5f)
                             )
                         },
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.Black),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
-                            focusedTextColor = FurInk,
-                            unfocusedTextColor = FurInk,
-                            cursorColor = Color(0xFFB07E2E)
+                            focusedTextColor = Color.Black,
+                            unfocusedTextColor = Color.Black,
+                            cursorColor = Color.Black
                         ),
                         maxLines = 4
                     )

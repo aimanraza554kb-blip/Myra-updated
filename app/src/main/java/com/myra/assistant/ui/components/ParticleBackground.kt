@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.myra.assistant.ui.theme.BackgroundBrush
+import com.myra.assistant.ui.theme.FurDarkBrush
 import com.myra.assistant.ui.theme.MyraCyan
 import com.myra.assistant.ui.theme.MyraMagenta
 import com.myra.assistant.ui.theme.MyraViolet
@@ -59,8 +60,9 @@ fun ParticleBackground(modifier: Modifier = Modifier, count: Int = 34) {
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        // Base gradient
-        drawRect(brush = BackgroundBrush)
+        // Base: gehra fur texture + halka gradient
+        drawRect(brush = FurDarkBrush)
+        drawRect(brush = BackgroundBrush, alpha = 0.55f)
 
         // Aurora glows drifting slowly
         val gx = sin(drift) * size.width * 0.05f
