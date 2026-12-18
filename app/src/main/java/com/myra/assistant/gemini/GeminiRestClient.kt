@@ -194,6 +194,22 @@ object GeminiRestClient {
         }
     }
 
+    // Searching tool: sirf un sawalon par Google Search grounding lagta
+    // hai jin mein taza/live maloomat chahiye (ChatGPT search ki tarah).
+    // Baqi chat bilkul pehle jaisi — koi rule change nahi.
+    private fun needsSearch(question: String): Boolean {
+        val q = question.lowercase()
+        val words = listOf(
+            "search", "google kar", "google kro", "internet par", "online dekho",
+            "aaj", "today", "abhi", "latest", "news", "khabar", "khabren",
+            "price", "qeemat", "rate", "dollar", "gold", "sona", "petrol",
+            "weather", "mausam", "temperature", "score", "match", "cricket",
+            "current", "is waqt", "kal ka", "tomorrow", "election", "result",
+            "release date", "kab aayega", "kab ayega", "kitne ka", "kitna hai"
+        )
+        return words.any { q.contains(it) }
+    }
+
     private fun askModel(
         key: String,
         model: String,
@@ -207,7 +223,8 @@ object GeminiRestClient {
         stream: Boolean = false,
         onPartial: ((String) -> Unit)? = null,
         relaxSafety: Boolean = false,
-        truncRetryDone: Boolean = false
+        truncRetryDone: Boolean = false,
+        searchDone: Boolean = false
     ): RestResult {
         val attemptStart = System.currentTimeMillis()
         Log.d(PERF_TAG, "askModel model=$model stream=$stream start")
@@ -391,6 +408,16 @@ object GeminiRestClient {
             }
             body.put("generationConfig", genConfig)
 
+            val useSearch = !searchDone && inlineParts.isEmpty() &&
+                !relaxSafety && needsSearch(question)
+            if (useSearch) {
+                body.put(
+                    "tools",
+                    JSONArray().put(JSONObject().put("google_search", JSONObject()))
+                )
+                Log.d(PERF_TAG, "search grounding ON for this question")
+            }
+
             if (unfiltered || relaxSafety) {
                 val cats = JSONArray()
                 for (cat in listOf(
@@ -434,6 +461,15 @@ object GeminiRestClient {
                             unfiltered, freshRetryDone, true,
                             stream = stream, onPartial = onPartial,
                             relaxSafety = relaxSafety
+                        )
+                    }
+                    if (useSearch) {
+                        Log.d(PERF_TAG, "search grounding fail (${resp.code}), baghair search retry")
+                        return askModel(
+                            key, model, question, inlineParts, history, memory,
+                            unfiltered, freshRetryDone, thinkingRetryDone,
+                            stream = stream, onPartial = onPartial,
+                            relaxSafety = relaxSafety, searchDone = true
                         )
                     }
                     return RestResult.Fail(
