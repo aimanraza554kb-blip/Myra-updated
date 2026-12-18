@@ -253,7 +253,19 @@ object GeminiRestClient {
             } catch (e: Exception) {
             }
         }
-        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        val filler = setOf(
+            "ki", "ka", "ke", "ko", "tou", "to", "btao", "batao", "bta",
+            "kab", "kya", "hai", "hain", "huwi", "hui", "hua", "mujhe",
+            "mera", "meri", "ye", "yeh", "wo", "aur", "bhi", "na", "yar",
+            "yaar", "aby", "abe", "please", "zara", "ajki", "aaj", "ki"
+        )
+        val cleanedQuery = query.lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() && it !in filler }
+            .joinToString(" ")
+            .ifBlank { query }
+        val enc = java.net.URLEncoder.encode(cleanedQuery, "UTF-8")
         val rss = fetchText("https://www.bing.com/search?format=rss&q=$enc")
         val items = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
             .findAll(rss).map { it.groupValues[1] }.toList()
@@ -266,6 +278,34 @@ object GeminiRestClient {
                 out.append("- ").append(cleanHtml(title))
                 if (desc.isNotBlank()) out.append(": ").append(cleanHtml(desc).take(300))
                 out.append("\n")
+            }
+        }
+        // Wikipedia wala result ho to page ka asal text bhi shamil karo —
+        // release date jaisi maloomat snippet mein nahi, page mein hoti hai.
+        for (item in items.take(6)) {
+            val link = Regex("<link>(.*?)</link>", RegexOption.DOT_MATCHES_ALL)
+                .find(item)?.groupValues?.get(1).orEmpty()
+            if (link.contains("en.wikipedia.org/wiki/")) {
+                val title = link.substringAfter("/wiki/").substringBefore("#")
+                val api = "https://en.wikipedia.org/w/api.php?action=query" +
+                    "&prop=extracts&explaintext=1&exintro=1&titles=" +
+                    java.net.URLEncoder.encode(
+                        java.net.URLDecoder.decode(title, "UTF-8"), "UTF-8"
+                    ) + "&format=json"
+                try {
+                    val pages = JSONObject(fetchText(api))
+                        .optJSONObject("query")?.optJSONObject("pages")
+                    val firstKey = pages?.keys()?.asSequence()?.firstOrNull()
+                    val extract = firstKey?.let {
+                        pages.optJSONObject(it)?.optString("extract").orEmpty()
+                    }.orEmpty()
+                    if (extract.isNotBlank()) {
+                        out.append("- Wikipedia detail: ")
+                            .append(extract.take(2500)).append("\n")
+                    }
+                } catch (e: Exception) {
+                }
+                break
             }
         }
         if (items.isEmpty()) {
@@ -350,10 +390,24 @@ object GeminiRestClient {
                 val results = webSearch(question)
                 if (results.isNotBlank()) {
                     Log.d(PERF_TAG, "pre-search results injected")
-                    " Live search: tum ne abhi internet par search kiya hai " +
+                    " Aaj ki tareekh aur waqt (Pakistan): " +
+                        java.time.ZonedDateTime.now(
+                            java.time.ZoneId.of("Asia/Karachi")
+                        ).format(
+                            java.time.format.DateTimeFormatter.ofPattern(
+                                "EEEE, d MMMM yyyy, h:mm a"
+                            )
+                        ) +
+                        ". Jab koi tareekh ya waqt poochhe to Pakistan ke " +
+                        "hisab se batao." +
+                        " Live search: tum ne abhi internet par search kiya hai " +
                         "aur ye taza results mile hain. Agar sawal ka jawab " +
                         "inhi results se milta hai to inhi se do. Kabhi mat " +
                         "kehna ke tumhare paas live internet access nahi hai. " +
+                        "Results tumhari purani yaad se zyada sahi hain — " +
+                        "agar dono mein farq ho to hamesha results wali " +
+                        "maloomat batao, purani date ya purana number kabhi " +
+                        "mat do. " +
                         "Agar results sawal se mutaliq nahi hain to unhein " +
                         "ignore karke normal jawab do:\n" + results
                 } else {
