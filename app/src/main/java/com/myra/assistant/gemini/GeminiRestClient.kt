@@ -285,7 +285,7 @@ object GeminiRestClient {
         for (item in items.take(6)) {
             val link = Regex("<link>(.*?)</link>", RegexOption.DOT_MATCHES_ALL)
                 .find(item)?.groupValues?.get(1).orEmpty()
-            if (link.contains("en.wikipedia.org/wiki/")) {
+            if (link.contains("wikipedia.org/wiki/")) {
                 val title = link.substringAfter("/wiki/").substringBefore("#")
                 val api = "https://en.wikipedia.org/w/api.php?action=query" +
                     "&prop=extracts&explaintext=1&exintro=1&titles=" +
@@ -390,7 +390,41 @@ object GeminiRestClient {
                 val results = webSearch(question)
                 if (results.isNotBlank()) {
                     Log.d(PERF_TAG, "pre-search results injected")
-                    " Aaj ki tareekh aur waqt (Pakistan): " +
+                    " WEB SEARCH AND CURRENT INFORMATION RULES: These rules " +
+                        "are added on top of your existing persona and " +
+                        "instructions. They do not replace or override them. " +
+                        "Keep your personality, tone, language style and all " +
+                        "other rules exactly as they are. " +
+                        "1. YOUR KNOWLEDGE IS OUTDATED: your training data has " +
+                        "a cutoff. Never treat your own memory as final for " +
+                        "anything that can change. If a search result " +
+                        "conflicts with what you remember, the search result " +
+                        "wins. " +
+                        "2. YOU HAVE A WEB SEARCH TOOL, SO USE IT: call " +
+                        "web_search BEFORE answering whenever the question " +
+                        "involves any person, company, organization or " +
+                        "current holder of a position; news, events, sports, " +
+                        "scores, elections, prices, weather, releases; " +
+                        "anything related to 2025, 2026 or later; a product, " +
+                        "app, software, model or version you do not clearly " +
+                        "recognize; a claim the user wants verified; or " +
+                        "anything that may have changed since your training. " +
+                        "If unsure whether to search, search. Never answer " +
+                        "these from memory alone. Search results from an " +
+                        "automatic search are also given below — use them, " +
+                        "and call web_search again if they are not enough. " +
+                        "3. HOW TO SEARCH: short specific queries (2-6 " +
+                        "words), exact names from the user message, add the " +
+                        "current year for recent information, search again " +
+                        "with different words if results are thin. " +
+                        "4. HOW TO ANSWER: base the answer on search " +
+                        "results even if they contradict your memory. Never " +
+                        "call something fake or impossible before searching. " +
+                        "An event dated before today is NOT a future event. " +
+                        "Mention the source name briefly. If sources " +
+                        "disagree, say so. If you cannot confirm, say " +
+                        "clearly you could not confirm it. Do not guess. " +
+                        "Today's date and time (Pakistan): " +
                         java.time.ZonedDateTime.now(
                             java.time.ZoneId.of("Asia/Karachi")
                         ).format(
@@ -557,17 +591,15 @@ object GeminiRestClient {
             // search karna hai — koi trigger list nahi. Jab use taza
             // maloomat chahiye ho, wo web_search function call karta hai,
             // app asal search karke results wapas deti hai, phir jawab aata hai.
-            val useFunctionSearch = false
+            val useFunctionSearch = inlineParts.isEmpty() && !relaxSafety && !searchDone
             if (useFunctionSearch) {
                 val fn = JSONObject()
                     .put("name", "web_search")
                     .put(
                         "description",
-                        "Search the live internet. Use this whenever the answer " +
-                            "needs current or recent information: news, prices, " +
-                            "rates, weather, scores, release dates, events, or " +
-                            "anything that may have changed. Also use it when " +
-                            "you are not fully sure of a fact."
+                        "Search the internet for current information. Use " +
+                            "for any news, person, event, price, release, or " +
+                            "anything uncertain or that may have changed."
                     )
                     .put(
                         "parameters",
@@ -609,7 +641,7 @@ object GeminiRestClient {
                 body.put("safetySettings", cats)
             }
 
-            val effectiveStream = stream && !useFunctionSearch
+            val effectiveStream = stream
             val url = if (effectiveStream) {
                 "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse&key=$key"
             } else {
@@ -652,6 +684,7 @@ object GeminiRestClient {
                     var firstTokenLogged = false
                     var finishReason = ""
                     var streamBroke = false
+                    var streamFnCall: JSONObject? = null
                     try {
                         val source = resp.body?.source()
                         while (source != null && !source.exhausted()) {
@@ -670,6 +703,12 @@ object GeminiRestClient {
                                 for (i in 0 until chunkParts.length()) {
                                     val cp = chunkParts.optJSONObject(i) ?: continue
                                     if (cp.optBoolean("thought")) continue
+                                    val fc = cp.optJSONObject("functionCall")
+                                    if (fc != null &&
+                                        fc.optString("name") == "web_search"
+                                    ) {
+                                        streamFnCall = fc
+                                    }
                                     sb.append(cp.optString("text"))
                                 }
                                 if (sb.isNotEmpty()) {
@@ -693,6 +732,103 @@ object GeminiRestClient {
                         // answer off as complete — retry below.
                         streamBroke = true
                         Log.d(PERF_TAG, "model=$model stream broke: ${e.message}")
+                    }
+                    if (streamFnCall != null && sb.isBlank()) {
+                        var fnCall = streamFnCall
+                        var loopBody = JSONObject(body.toString())
+                        var loopText = ""
+                        var rounds = 0
+                        while (fnCall != null && rounds < 3) {
+                            rounds++
+                            val query = fnCall.optJSONObject("args")
+                                ?.optString("query").orEmpty()
+                                .ifBlank { question }
+                            Log.d(PERF_TAG, "tool loop search: $query")
+                            val results = webSearch(query)
+                            val lc = loopBody.getJSONArray("contents")
+                            lc.put(
+                                JSONObject().put("role", "model").put(
+                                    "parts",
+                                    JSONArray().put(
+                                        JSONObject().put("functionCall", fnCall)
+                                    )
+                                )
+                            )
+                            lc.put(
+                                JSONObject().put("role", "user").put(
+                                    "parts",
+                                    JSONArray().put(
+                                        JSONObject().put(
+                                            "functionResponse",
+                                            JSONObject()
+                                                .put("name", "web_search")
+                                                .put(
+                                                    "response",
+                                                    JSONObject().put(
+                                                        "results",
+                                                        results.ifBlank {
+                                                            "No results found."
+                                                        }
+                                                    )
+                                                )
+                                        )
+                                    )
+                                )
+                            )
+                            fnCall = null
+                            try {
+                                val loopReq = Request.Builder()
+                                    .url("${endpoint(model)}?key=$key")
+                                    .post(
+                                        loopBody.toString().toRequestBody(
+                                            "application/json".toMediaType()
+                                        )
+                                    )
+                                    .build()
+                                httpStream.newCall(loopReq).execute()
+                                    .use { lr ->
+                                        val lj = JSONObject(
+                                            lr.body?.string().orEmpty()
+                                        )
+                                        val lp = lj
+                                            .optJSONArray("candidates")
+                                            ?.optJSONObject(0)
+                                            ?.optJSONObject("content")
+                                            ?.optJSONArray("parts")
+                                        val lsb = StringBuilder()
+                                        if (lp != null) {
+                                            for (i in 0 until lp.length()) {
+                                                val p = lp.optJSONObject(i)
+                                                    ?: continue
+                                                if (p.optBoolean("thought")) {
+                                                    continue
+                                                }
+                                                val fc2 = p.optJSONObject(
+                                                    "functionCall"
+                                                )
+                                                if (fc2 != null &&
+                                                    fc2.optString("name") ==
+                                                    "web_search"
+                                                ) {
+                                                    fnCall = fc2
+                                                }
+                                                lsb.append(p.optString("text"))
+                                            }
+                                        }
+                                        loopText = lsb.toString().trim()
+                                    }
+                            } catch (e: Exception) {
+                                Log.d(PERF_TAG, "tool loop fail: ${e.message}")
+                            }
+                        }
+                        if (loopText.isNotBlank()) {
+                            onPartial?.invoke(
+                                fixAddress(loopText, unfiltered)
+                            )
+                            return RestResult.Ok(
+                                fixAddress(loopText, unfiltered)
+                            )
+                        }
                     }
                     val streamText = sb.toString().trim()
                     if (streamText.isBlank()) {
