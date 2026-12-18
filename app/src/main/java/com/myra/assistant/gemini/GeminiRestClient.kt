@@ -210,6 +210,40 @@ object GeminiRestClient {
         return words.any { q.contains(it) }
     }
 
+    // Asal web search (DuckDuckGo, free, koi key nahi): taza sawal par
+    // results la kar model ko diye jate hain taake jawab live data se aaye.
+    private fun webSearch(query: String): String {
+        return try {
+            val url = "https://lite.duckduckgo.com/lite/?q=" +
+                java.net.URLEncoder.encode(query, "UTF-8")
+            val req = Request.Builder().url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val html = resp.body?.string().orEmpty()
+                val titles = Regex("result-link'>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
+                    .findAll(html).map { it.groupValues[1] }.toList()
+                val snippets = Regex("result-snippet'>(.*?)</td>", RegexOption.DOT_MATCHES_ALL)
+                    .findAll(html).map { it.groupValues[1] }.toList()
+                val clean = { s: String ->
+                    s.replace(Regex("<[^>]+>"), " ")
+                        .replace("&amp;", "&").replace("&quot;", "\"")
+                        .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">")
+                        .replace(Regex("\\s+"), " ").trim()
+                }
+                val out = StringBuilder()
+                for (i in 0 until minOf(6, titles.size)) {
+                    out.append("- ").append(clean(titles[i]))
+                    if (i < snippets.size) out.append(": ").append(clean(snippets[i]).take(300))
+                    out.append("\n")
+                }
+                out.toString().trim()
+            }
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
     private fun askModel(
         key: String,
         model: String,
@@ -271,7 +305,24 @@ object GeminiRestClient {
                     )
                 )
             }
-            parts.put(JSONObject().put("text", pendingUserPrefix + question))
+            val searchBlock = if (!searchDone && inlineParts.isEmpty() &&
+                !relaxSafety && needsSearch(question)
+            ) {
+                val results = webSearch(question)
+                if (results.isNotBlank()) {
+                    Log.d(PERF_TAG, "web search results injected")
+                    "\n\n[Live web search results — inhi se jawab do, ye taza " +
+                        "maloomat hai. 'Mere paas live data nahi' mat kehna; jo " +
+                        "results mein hai wahi batao, aur agar exact number " +
+                        "results mein na ho to qareebi maloomat de kar saaf " +
+                        "batao ke ye search se mila hai:\n" + results + "]"
+                } else {
+                    ""
+                }
+            } else {
+                ""
+            }
+            parts.put(JSONObject().put("text", pendingUserPrefix + question + searchBlock))
             contents.put(JSONObject().put("role", "user").put("parts", parts))
 
             val memorySuffix = if (memory.isNotBlank()) {
