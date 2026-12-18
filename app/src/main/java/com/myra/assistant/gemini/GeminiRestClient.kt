@@ -207,7 +207,14 @@ object GeminiRestClient {
             "current", "is waqt", "kal ka", "tomorrow", "election", "result",
             "release date", "kab aayega", "kab ayega", "kitne ka", "kitna hai"
         )
-        return words.any { q.contains(it) }
+        if (words.any { q.contains(it) }) return true
+        // Ghalat spelling par bhi search lage (dilar, pruce, reet waghera)
+        val fuzzy = listOf(
+            Regex("d[io]l+ar"), Regex("pr[aiu]s?ce"), Regex("r[ae]+t+e?\\b"),
+            Regex("q[ae]em[ae]t"), Regex("m[ao]us[ae]m"), Regex("n[ae]ws"),
+            Regex("s[co]+re"), Regex("g[ao]ld"), Regex("s[ao]na")
+        )
+        return fuzzy.any { it.containsMatchIn(q) }
     }
 
     // Asal web search (DuckDuckGo, free, koi key nahi): taza sawal par
