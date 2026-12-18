@@ -641,7 +641,7 @@ fun ChatScreen(viewModel: HomeViewModel, onBack: () -> Unit) {
                                 color = FurInk.copy(alpha = 0.5f)
                             )
                         },
-                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.Black),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.Black, fontWeight = FontWeight.SemiBold),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
@@ -1133,7 +1133,7 @@ private fun MessageBubble(message: ChatMessage, showTail: Boolean = true) {
                         MarkdownText(
                             text = message.text,
                             color = FurInk,
-                            style = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+                            style = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
                             modifier = if (hasPhoto) {
                                 Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             } else {
