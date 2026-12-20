@@ -129,7 +129,7 @@ fun HomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        ParticleBackground()
+        HomeWallpaper()
 
         Column(
             modifier = Modifier.fillMaxSize()
